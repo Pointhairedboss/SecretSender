@@ -39,6 +39,7 @@ describe('Tier 1: Core Feature Coverage (Client Envelope v2 & Worker Runtime)', 
       const text = await res.text();
       assert.ok(text.length > 5000, 'mlkem.browser.js should not be empty');
       assert.match(text, /MlKem768/i);
+      assert.match(text, /createQrMatrix/);
       assert.match(text, /verifyReceiptSignature/i);
       assert.match(text, /mldsa44-release-2026-01/i);
     });
@@ -242,8 +243,8 @@ describe('Tier 1: Core Feature Coverage (Client Envelope v2 & Worker Runtime)', 
       const statusData = await statusRes.json();
       assert.equal(statusData.escrow_profile, 'secretsender-v2');
       assert.equal(statusData.requires_unlock_key, true);
-      assert.equal(statusData.state, 'ready');
-      assert.equal(statusData.burned, false);
+      assert.equal(statusData.status, 'available');
+      assert.equal(statusData.reveal_count, 0);
     });
 
     it('4.3: Two-layer decryption (ML-KEM-768 outer + HKDF/AES-256-GCM inner) recovers original secret', async () => {
@@ -415,7 +416,8 @@ describe('Tier 1: Core Feature Coverage (Client Envelope v2 & Worker Runtime)', 
 
       assert.equal(wrongRes.status, 403);
       const wrongData = await wrongRes.json();
-      assert.match(wrongData.error || '', /Wrong unlock key/i);
+      assert.match(wrongData.error || '', /Invalid or missing unlock_key/i);
+      assert.equal(wrongData.escrow_preserved, true);
 
       const correctRes = await env.fetchApp('/api/escrow/reveal', {
         method: 'POST',
@@ -469,7 +471,7 @@ describe('Tier 1: Core Feature Coverage (Client Envelope v2 & Worker Runtime)', 
       });
       assert.equal(secondRes.status, 409);
       const secondData = await secondRes.json();
-      assert.match(secondData.error || '', /burned/i);
+      assert.match(secondData.error || '', /burned|already been revealed|claimed/i);
     });
 
     it('5.5: Non-existent escrow ID against /escrow/reveal returns HTTP 404', async () => {
@@ -513,8 +515,76 @@ describe('Tier 1: Core Feature Coverage (Client Envelope v2 & Worker Runtime)', 
 
       assert.equal(revealRes.status, 425);
       const data = await revealRes.json();
-      assert.match(data.error || '', /Time-Locked/i);
+      assert.match(data.error || '', /time-locked|embargo|unlock_at/i);
       assert.ok(data.unlock_at, 'Must return unlock_at date');
+    });
+
+    it('5.7: Real BitBopCoordinator enforces per-IP HTTP 429 exponential PIN backoff on 5th failed PIN while preserving escrow', async () => {
+      const { body, linkKeyB64u } = await env.buildShareRequest('PinBackoffProtectedSecret', {
+        unlockKey: 'real-pin-9911',
+      });
+      const shareRes = await env.fetchApp('/api/share', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      assert.equal(shareRes.status, 200);
+      const shareData = await shareRes.json();
+      const kp = await env.generateKeyPair();
+
+      for (let attempt = 1; attempt <= 4; attempt++) {
+        const failRes = await env.fetchApp('/api/escrow/reveal', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'CF-Connecting-IP': '198.51.100.201',
+          },
+          body: JSON.stringify({
+            escrow_id: shareData.escrow_id,
+            claim_id: crypto.randomUUID(),
+            unlock_key: `wrong-pin-${attempt}`,
+            kyber_public_key: kp.publicKeyHex,
+          }),
+        });
+        assert.equal(failRes.status, 403, `Attempt ${attempt} must return 403`);
+      }
+
+      const fifthRes = await env.fetchApp('/api/escrow/reveal', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '198.51.100.201',
+        },
+        body: JSON.stringify({
+          escrow_id: shareData.escrow_id,
+          claim_id: crypto.randomUUID(),
+          unlock_key: 'wrong-pin-5',
+          kyber_public_key: kp.publicKeyHex,
+        }),
+      });
+      assert.equal(fifthRes.status, 429, '5th failed PIN attempt from same IP must return HTTP 429');
+      const fifthData = await fifthRes.json();
+      assert.equal(fifthData.status, 'rate_limited_pin_backoff');
+      assert.equal(fifthData.escrow_preserved, true);
+
+      // Legitimate recipient on a separate IP still claims cleanly
+      const legitRes = await env.fetchApp('/api/escrow/reveal', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '203.0.113.105',
+        },
+        body: JSON.stringify({
+          escrow_id: shareData.escrow_id,
+          claim_id: crypto.randomUUID(),
+          unlock_key: 'real-pin-9911',
+          kyber_public_key: kp.publicKeyHex,
+        }),
+      });
+      assert.equal(legitRes.status, 200);
+      const legitData = await legitRes.json();
+      const plain = await env.decryptReveal(legitData, kp.secretKey, linkKeyB64u);
+      assert.equal(plain, 'PinBackoffProtectedSecret');
     });
   });
 });

@@ -47,7 +47,7 @@ describe('Tier 3: Cross-Feature Pairwise Combinations (Client Envelope v2)', () 
       assert.equal(prematureRes.status, 425);
       const data = await prematureRes.json();
       assert.ok(data.unlock_at);
-      assert.match(data.error || '', /Time-Locked/i);
+      assert.match(data.error || '', /time-locked|embargo|unlock_at/i);
     });
 
     it('C1.2: Premature wrong PIN attempt does not burn or corrupt secret state', async () => {
@@ -74,10 +74,13 @@ describe('Tier 3: Cross-Feature Pairwise Combinations (Client Envelope v2)', () 
         }),
       });
 
-      const inspectRes = await env.fetchUpstream(`/test/escrow/${shareData.escrow_id}`);
-      assert.equal(inspectRes.status, 200);
+      const inspectRes = await env.fetchApp(
+        `/api/escrow/status?escrow_id=${encodeURIComponent(shareData.escrow_id)}`,
+      );
+      assert.ok(inspectRes.status === 200 || inspectRes.status === 425);
       const escrowRecord = await inspectRes.json();
-      assert.equal(escrowRecord.claimed, false);
+      assert.equal(escrowRecord.status, 'time_locked');
+      assert.equal(escrowRecord.reveal_count, 0);
       assert.equal(escrowRecord.claimed_at, null);
       assert.equal(escrowRecord.escrow_profile, 'secretsender-v2');
       assert.equal(escrowRecord.requires_unlock_key, true);

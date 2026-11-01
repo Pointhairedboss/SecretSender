@@ -40,12 +40,13 @@
       "viewport": "s21",
       "startPath": "/?uat=1",
       "maxSteps": 10,
-      "goal": "Admin seals a secret password with default settings, retrieves the Claim URL and Unlock Key, opens the Claim view, enters the PIN, and reveals/decrypts the secret with ML-KEM-768 and ML-DSA-44 verification.",
+      "goal": "Ensure a BitBop API key is active (mint Free Trial or enter Builder key), seal a secret password with a mandatory 4-64 char PIN (or Generate 8-Char PIN), retrieve the full Claim URL (including #link_key fragment) and PIN, open the Claim URL, enter the PIN, and reveal/decrypt the secret with ML-KEM-768, HKDF-SHA256 Client Envelope v2, and pinned ML-DSA-44 verification.",
       "instructions": [
-        "First, enter a strong password into the secret input.",
-        "Click the primary 'Seal & Create Share Link' button.",
-        "After confirmation appears, read the Claim URL and PIN.",
-        "Navigate to the Claim URL, fill in the Unlock Key, and click 'Reveal / Decrypt'.",
+        "If no BitBop API key is loaded in #api-key-input, click #mint-free-key-btn (or enter a valid key).",
+        "Enter a strong password into #secret and generate/enter a 4-64 char PIN in #pin (e.g. click #gen-pin-btn).",
+        "Click #seal-btn ('Seal & Create Share Link').",
+        "After confirmation appears, read the full Claim URL (preserving its #<43-char-link_key> fragment) and PIN.",
+        "Navigate to the full Claim URL (with ?uat=1 and #<link_key>), fill #unlock with the PIN, and click #reveal-btn.",
         "Assert the decrypted password appears and return action='done'."
       ]
     },
@@ -55,14 +56,14 @@
       "viewport": "s21",
       "startPath": "/?uat=1",
       "maxSteps": 12,
-      "goal": "Attempt empty secret submission to verify zero-network validation, seal a secret, test an incorrect PIN on claim view to verify 403 non-burn preservation, and test duplicate reveal on burned escrow.",
+      "goal": "Attempt empty secret submission to verify zero-network validation, seal a secret with a custom PIN, test an incorrect PIN on claim view to verify 403 non-burn preservation, reveal with the valid PIN, and reload the claim URL to verify 409 burned state.",
       "instructions": [
-        "First click 'Seal & Create Share Link' with empty input to test client validation.",
+        "First click #seal-btn ('Seal & Create Share Link') with empty #secret to test client validation.",
         "Verify error message appears and no network calls are dispatched.",
-        "Enter a secret and seal it.",
-        "On claim view, intentionally enter an incorrect PIN and assert HTTP 403 non-burn warning.",
-        "Enter the correct PIN to reveal.",
-        "Attempt to reveal again and assert HTTP 409 burned message."
+        "Ensure a BitBop key is loaded, enter a secret in #secret and a 4-64 char PIN in #pin, and click #seal-btn.",
+        "Navigate to the full Claim URL (including #<link_key>), enter an incorrect PIN in #unlock, and assert HTTP 403 non-burn warning.",
+        "Enter the genuine PIN in #unlock to reveal the secret.",
+        "Reload the Claim URL and assert HTTP 409 burned state."
       ]
     },
     {
@@ -71,12 +72,12 @@
       "viewport": "s21",
       "startPath": "/?uat=1",
       "maxSteps": 12,
-      "goal": "Exercise mobile touch affordances on Samsung Galaxy S21 Ultra: cycle through embargo presets, test date picker, enter secret and custom PIN, seal, test copy buttons, and assert 0px horizontal overflow across all steps.",
+      "goal": "Exercise mobile touch affordances on Samsung Galaxy S21 Ultra: cycle through embargo presets, enter secret and mandatory 4-64 char PIN, seal, test Copy Claim Link button, and assert 0px horizontal overflow across all steps.",
       "instructions": [
-        "Touch preset buttons (+30s, +1h, +24h, Custom) to test active styling.",
-        "Enter a secret and custom PIN.",
-        "Click 'Seal & Create Share Link'.",
-        "Click 'Copy SMS Body' button to test clipboard interaction.",
+        "Touch preset buttons (+30s (Demo), +1h, Immediate) to test active styling.",
+        "Ensure a BitBop key is loaded, enter a secret in #secret and a custom PIN in #pin.",
+        "Click #seal-btn ('Seal & Create Share Link').",
+        "Click #copy-link-btn ('Copy Claim Link') button to test clipboard interaction.",
         "Verify 0px horizontal overflow and 0 clipped affordances."
       ]
     }

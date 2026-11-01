@@ -1,8 +1,14 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import jsQR from 'jsqr';
 import { buildHtml } from '../scripts/client_template.mjs';
+import {
+  verifyReceiptSignatureInWorker,
+  verifySealedEnvelopeCommitment,
+} from '../worker/index.mjs';
 import { setupTestEnvironment } from './e2e/harness.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -177,52 +183,121 @@ async function runAllChecks() {
     assert(serverSource.includes(`data-sec="${preset}"`), `Preset data-sec="${preset}" present in presets bar`);
   }
 
-  // Zero-Knowledge Client Envelope v2 Contract
-  console.log('\n--- Test Suite 7: Zero-Knowledge Client Envelope v2 Contract During Claim/Reveal ---');
-  const scriptMatches = [...serverSource.matchAll(/<script>([\s\S]*?)<\/script>/g)];
-  assert(scriptMatches.length > 0, 'Client-side script extracted from HTML');
-  const clientScript = scriptMatches.map((m) => m[1]).join('\n');
-
-  const probeMatch = clientScript.match(/async function probeEscrowStatusOnLoad[\s\S]*?^  \}/m);
-  const revealMatch = clientScript.match(/async function performDirectBrowserReveal[\s\S]*?^  \}/m);
-  assert(Boolean(probeMatch), 'probeEscrowStatusOnLoad function found');
-  assert(Boolean(revealMatch), 'performDirectBrowserReveal function found');
-
-  const probeCode = probeMatch ? probeMatch[0] : '';
-  const revealCode = revealMatch ? revealMatch[0] : '';
-
-  assert(
-    probeCode.includes("fetch('/api/escrow/status?escrow_id='"),
-    'probeEscrowStatusOnLoad queries non-consuming /api/escrow/status endpoint'
-  );
-  assert(
-    revealCode.includes("fetch('/api/escrow/reveal'"),
-    'performDirectBrowserReveal invokes /api/escrow/reveal proxy endpoint'
-  );
-  assert(
-    revealCode.includes("fetch('/api/escrow/verify'"),
-    'performDirectBrowserReveal verifies receipt against /api/escrow/verify'
-  );
-  assert(
-    revealCode.includes('window.BitBopMlKem.verifyReceiptSignature'),
-    'performDirectBrowserReveal verifies receipt locally via pinned ML-DSA-44 public key'
-  );
-  assert(
-    revealCode.includes('kemInstance.decap') || clientScript.includes('kemInstance.decap'),
-    'Client-side decapsulation executes locally via kemInstance.decap()'
-  );
-  assert(
-    revealCode.includes('crypto.subtle.decrypt') || clientScript.includes('crypto.subtle.decrypt'),
-    'Client-side envelope decryption executes locally via crypto.subtle.decrypt()'
-  );
-
-  // 2. Ephemeral Worker Server Live Verification
-  console.log('\n--- Test Suite 8: Ephemeral Worker Live HTTP Verification ---');
+  // 2. Live Cryptographic & Ephemeral Worker Server Verification
+  console.log('\n--- Test Suite 7: Live Cryptographic Client Envelope v2 & ISO/IEC 18004 QR Execution ---');
   const env = await setupTestEnvironment();
   const TEST_PORT = env.appPort;
   const BASE_URL = env.appUrl;
 
   try {
+    // 7a. Execute bundled public/mlkem.browser.js QR encoder and decode rendered RGBA buffer with jsQR
+    const bundleCode = fs.readFileSync(path.join(PUBLIC_DIR, 'mlkem.browser.js'), 'utf8');
+    const bundleWindow = {};
+    const bundleApi = new Function('window', `${bundleCode}; return window.BitBopMlKem;`)(bundleWindow);
+    assert(Boolean(bundleApi && typeof bundleApi.createQrMatrix === 'function'), 'Bundled mlkem.browser.js exports createQrMatrix');
+    assert(Object.isFrozen(bundleApi.TRUSTED_RELEASE_KEYS), 'Bundled TRUSTED_RELEASE_KEYS is Object.freeze protected');
+
+    const qrSampleUrl = 'https://secret.bitbop.io/?escrow_id=12345678-1234-4234-8234-1234567890ab#ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopq';
+    const qrMatrix = bundleApi.createQrMatrix(qrSampleUrl, { errorCorrectionLevel: 'M' });
+    const margin = 4;
+    const scale = 4;
+    const dim = (qrMatrix.size + margin * 2) * scale;
+    const rgba = new Uint8ClampedArray(dim * dim * 4);
+    rgba.fill(255);
+    for (let r = 0; r < qrMatrix.size; r++) {
+      for (let c = 0; c < qrMatrix.size; c++) {
+        if (qrMatrix.data[r * qrMatrix.size + c]) {
+          for (let dy = 0; dy < scale; dy++) {
+            for (let dx = 0; dx < scale; dx++) {
+              const py = (r + margin) * scale + dy;
+              const px = (c + margin) * scale + dx;
+              const off = (py * dim + px) * 4;
+              rgba[off] = 11;
+              rgba[off + 1] = 12;
+              rgba[off + 2] = 14;
+              rgba[off + 3] = 255;
+            }
+          }
+        }
+      }
+    }
+    const qrDecoded = jsQR(rgba, dim, dim);
+    assert(Boolean(qrDecoded && qrDecoded.data === qrSampleUrl), 'Bundled createQrMatrix rasterizes to ISO/IEC 18004 QR decoded bit-for-bit by jsQR');
+
+    // 7b. Execute real end-to-end cryptographic seal, status precheck, ML-KEM-768 reveal, ML-DSA-44 verification, and negative tamper checks
+    const liveSecret = 'CHALLENGER-LIVE-CRYPTO-SECRET-2026';
+    const { body: shareBody, linkKeyB64u } = await env.buildShareRequest(liveSecret, {
+      unlockKey: 'chal-pin-77',
+    });
+    const shareResp = await env.fetchApp('/api/share', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(shareBody),
+    });
+    assert(shareResp.status === 200, 'Live POST /api/share commits Client Envelope v2 with HTTP 200');
+    const shareJson = await shareResp.json();
+    assert(shareJson.commit_verified === true, 'Live commit receipt verified via ML-DSA-44 and /verify');
+
+    const statusResp = await env.fetchApp(`/api/escrow/status?escrow_id=${encodeURIComponent(shareJson.escrow_id)}`);
+    const statusJson = await statusResp.json();
+    assert(
+      statusResp.status === 200 &&
+        statusJson.status === 'available' &&
+        statusJson.escrow_profile === 'secretsender-v2' &&
+        statusJson.requires_unlock_key === true,
+      'Live GET /api/escrow/status returns available secretsender-v2 metadata',
+    );
+
+    const recipientKem = await env.generateKeyPair();
+    const revealResp = await env.fetchApp('/api/escrow/reveal', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        escrow_id: shareJson.escrow_id,
+        claim_id: crypto.randomUUID(),
+        unlock_key: 'chal-pin-77',
+        kyber_public_key: recipientKem.publicKeyHex,
+        signature_scheme: 'ml-dsa-44',
+      }),
+    });
+    assert(revealResp.status === 200, 'Live POST /api/escrow/reveal succeeds with HTTP 200');
+    const revealJson = await revealResp.json();
+
+    const workerSigOk = verifyReceiptSignatureInWorker(revealJson, {
+      SERVICE_PUBLIC_KEY_MLDSA44_B64: env.servicePubB64,
+    });
+    assert(workerSigOk.valid === true, 'verifyReceiptSignatureInWorker validates real delivery_version 2 receipt');
+
+    // Negative check: stripping mandatory delivery_signature on delivery_version 2 MUST fail closed
+    const strippedDelivery = { ...revealJson };
+    delete strippedDelivery.delivery_signature;
+    const strippedCheck = verifyReceiptSignatureInWorker(strippedDelivery, {
+      SERVICE_PUBLIC_KEY_MLDSA44_B64: env.servicePubB64,
+    });
+    assert(
+      strippedCheck.valid === false,
+      'verifyReceiptSignatureInWorker rejects delivery_version 2 receipt missing delivery_signature',
+    );
+
+    // Negative check: tampering sealed_envelope.ciphertext_b64 MUST fail verifySealedEnvelopeCommitment
+    let envTamperRejected = false;
+    try {
+      verifySealedEnvelopeCommitment({
+        ...revealJson,
+        sealed_envelope: {
+          ...revealJson.sealed_envelope,
+          ciphertext_b64: 'AAAA' + revealJson.sealed_envelope.ciphertext_b64.slice(4),
+        },
+      });
+    } catch {
+      envTamperRejected = true;
+    }
+    assert(envTamperRejected, 'verifySealedEnvelopeCommitment rejects tampered ciphertext_b64');
+
+    const unsealedPlaintext = await env.decryptReveal(revealJson, recipientKem.secretKey, linkKeyB64u);
+    assert(unsealedPlaintext === liveSecret, 'Live ML-KEM-768 + Client Envelope v2 decryption recovers exact secret');
+
+    console.log('\n--- Test Suite 8: Ephemeral Worker Live HTTP Verification ---');
     // Test GET /
     const rootRes = await request(`${BASE_URL}/`);
     assert(rootRes.statusCode === 200, 'GET / returns HTTP 200');

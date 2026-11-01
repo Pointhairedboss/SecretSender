@@ -1,16 +1,16 @@
 {
-  "suite": "SecretSender Physical S21 Deterministic UAT",
+  "suite": "SecretSender Deterministic S21 UAT (Client Envelope v2)",
+  "mode": "local-emulated-s21-412x915",
   "device": {
-    "serial": "R5CR60QL05P",
-    "model": "SM_G998B",
-    "chromeVersion": "Chrome/155.0.8059.84",
+    "emulated": true,
+    "profile": "Samsung Galaxy S21 Ultra (Playwright Headless Chrome)",
     "viewport": {
       "width": 412,
       "height": 915
     }
   },
-  "completedAt": "2026-10-22T02:20:31.302Z",
-  "durationMs": 60094,
+  "completedAt": "2026-11-01T14:18:11.933Z",
+  "durationMs": 41747,
   "summary": {
     "total": 23,
     "passed": 23,
@@ -22,161 +22,161 @@
       "area": "Area 1: Livery Tokens",
       "description": "Theme Token Compliance & Computed Style Integrity",
       "status": "PASS",
-      "durationMs": 425
+      "durationMs": 319
     },
     {
       "id": "UAT-LIV-02",
       "area": "Area 1: Livery Tokens",
       "description": "Official BitBop SVG Asset Delivery & MIME Conformance",
       "status": "PASS",
-      "durationMs": 42
+      "durationMs": 10
     },
     {
       "id": "UAT-LIV-03",
       "area": "Area 1: Livery Tokens",
       "description": "Glider Grid Radial Pattern & Telemetry Scanner Line Animation",
       "status": "PASS",
-      "durationMs": 6
+      "durationMs": 1
     },
     {
       "id": "UAT-VIEW-01",
       "area": "Area 2: Mobile Viewport",
-      "description": "Physical S21 Admin View Zero Horizontal Overflow (412x915)",
+      "description": "S21 Admin View Zero Horizontal Overflow (412x915)",
       "status": "PASS",
-      "durationMs": 344
+      "durationMs": 220
     },
     {
       "id": "UAT-VIEW-02",
       "area": "Area 2: Mobile Viewport",
-      "description": "Physical S21 Claim View Zero Horizontal Overflow (412x915)",
+      "description": "S21 Claim View Zero Horizontal Overflow (412x915)",
       "status": "PASS",
-      "durationMs": 717
+      "durationMs": 231
     },
     {
       "id": "UAT-VIEW-03",
       "area": "Area 2: Mobile Viewport",
       "description": "Small Mobile Viewport Boundaries (384x800)",
       "status": "PASS",
-      "durationMs": 876
+      "durationMs": 327
     },
     {
       "id": "UAT-VIEW-04",
       "area": "Area 2: Mobile Viewport",
       "description": "Desktop Viewport Scaling & Shell Centering (1440x900)",
       "status": "PASS",
-      "durationMs": 850
+      "durationMs": 326
     },
     {
       "id": "UAT-SEAL-01",
       "area": "Area 3: Admin Sealing",
-      "description": "Immediate Admin Secret Sealing with Auto-Generated PIN",
+      "description": "Honest Key Onboarding, Generated 8-Char PIN Sealing & Real PNG/jsQR Pixel Scan",
       "status": "PASS",
-      "durationMs": 1634
+      "durationMs": 888
     },
     {
       "id": "UAT-SEAL-02",
       "area": "Area 3: Admin Sealing",
       "description": "Custom PIN & Embargo Preset Sealing (+30s Demo)",
       "status": "PASS",
-      "durationMs": 1234
+      "durationMs": 623
     },
     {
       "id": "UAT-SEAL-03",
       "area": "Area 3: Admin Sealing",
       "description": "Future Datetime-Local Picker Sealing (+48h Embargo)",
       "status": "PASS",
-      "durationMs": 1072
+      "durationMs": 604
     },
     {
       "id": "UAT-SEAL-04",
       "area": "Area 3: Admin Sealing",
-      "description": "Empty Secret Input Refusal & Zero-Network Guard",
+      "description": "Empty Secret & Missing PIN Refusal with Zero-Network Guard",
       "status": "PASS",
-      "durationMs": 596
+      "durationMs": 703
     },
     {
       "id": "UAT-TIME-01",
       "area": "Area 4: Timelock Embargo",
-      "description": "Future Reveal Embargo Detection (HTTP 425 Too Early)",
+      "description": "Future Reveal Embargo Detection (time_locked Status & Locked UI)",
       "status": "PASS",
-      "durationMs": 1795
+      "durationMs": 892
     },
     {
       "id": "UAT-TIME-02",
       "area": "Area 4: Timelock Embargo",
       "description": "Final 24h Countdown Clock Formatting (HH:MM:SS)",
       "status": "PASS",
-      "durationMs": 81
+      "durationMs": 11
     },
     {
       "id": "UAT-TIME-03",
       "area": "Area 4: Timelock Embargo",
       "description": "Automatic Reveal & Decrypt at 00:00:00 Countdown Expiry",
       "status": "PASS",
-      "durationMs": 29478
+      "durationMs": 29617
     },
     {
       "id": "UAT-AUTH-01",
       "area": "Area 5: Wrong PIN 403",
       "description": "Wrong Unlock Key (HTTP 403) Non-Burn Preservation",
       "status": "PASS",
-      "durationMs": 1235
+      "durationMs": 595
     },
     {
       "id": "UAT-AUTH-02",
       "area": "Area 5: Wrong PIN 403",
       "description": "Subsequent Valid Unlock Following Wrong Key Attempt",
       "status": "PASS",
-      "durationMs": 688
+      "durationMs": 356
     },
     {
       "id": "UAT-CRYPTO-01",
       "area": "Area 6: Cryptographic Decapsulation",
-      "description": "Pure Browser ML-KEM-768 Decapsulation & AES-256-GCM Decryption",
+      "description": "Browser ML-KEM-768 Unsealing + Client Envelope v2 HKDF-SHA256 AES-256-GCM Decryption",
       "status": "PASS",
-      "durationMs": 2468
+      "durationMs": 1841
     },
     {
       "id": "UAT-CRYPTO-02",
       "area": "Area 6: Cryptographic Decapsulation",
-      "description": "Post-Quantum ML-DSA-44 Beacon Receipt Verification",
+      "description": "Pinned Post-Quantum ML-DSA-44 Beacon Receipt Verification",
       "status": "PASS",
-      "durationMs": 9
+      "durationMs": 1
     },
     {
       "id": "UAT-CRYPTO-03",
       "area": "Area 6: Cryptographic Decapsulation",
       "description": "Plaintext DOM Rendering & XSS Injection Immunization",
       "status": "PASS",
-      "durationMs": 2558
+      "durationMs": 1285
     },
     {
       "id": "UAT-BURN-01",
       "area": "Area 7: 409 Burn-on-Read",
-      "description": "Burn-on-Read Replay Enforcement (HTTP 409 Conflict)",
+      "description": "Burn-on-Read Replay Enforcement (HTTP 409 Conflict on Second Claimant)",
       "status": "PASS",
-      "durationMs": 1151
+      "durationMs": 378
     },
     {
       "id": "UAT-BURN-02",
       "area": "Area 7: 409 Burn-on-Read",
-      "description": "Claim Page Direct Load on Burned Escrow (Probe 409)",
+      "description": "Claim Page Direct Load on Burned Escrow (Status Probe Burn Lock)",
       "status": "PASS",
-      "durationMs": 459
+      "durationMs": 261
     },
     {
       "id": "UAT-NET-01",
-      "area": "Area 8: Network Isolation",
-      "description": "Zero App-Server Requests During Recipient Claim",
+      "area": "Area 8: Zero-Knowledge Network Isolation",
+      "description": "Zero Link-Key / Plaintext Leakage on Wire & UAT Flight Recorder Redaction",
       "status": "PASS",
-      "durationMs": 2498
+      "durationMs": 1262
     },
     {
       "id": "UAT-SMS-01",
-      "area": "Area 8: Network Isolation",
-      "description": "Native SMS Handoff Link Formatting & Payload Encoding",
+      "area": "Area 8: Zero-Knowledge Network Isolation",
+      "description": "Split-Channel Native SMS Handoff Link Formatting",
       "status": "PASS",
-      "durationMs": 1211
+      "durationMs": 660
     }
   ]
 }

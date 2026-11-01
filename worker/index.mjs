@@ -11,9 +11,9 @@ const DEFAULT_API_BASE = 'https://api.bitbop.dev';
 export const SERVICE_PUBLIC_KEY_MLDSA44_B64 =
   'b/PZgJYkdUHwJR0atxQ3Y5T7+rDwduRkNvjWG+rforWt7ZXCneaBl8PMboHL4RXhuRseHUPyK2ojx1ICxsv9e/qTAmDmrgh3r14dEiNURvOwOmnMJ15xfrF1757kCB1yTSFzqFMnWVoIQaiiZ+LgtObgiih2RffwsWgLGGI1RRakvmwPv3WzBjl6pP59JWOlI4HxSxPLhCtrEbhYgjrafPPNHr+BlpjlHa6V0/FXO8O+vsMcQ4bfg8WD4JqLYg6dn8XZnXWCOZwk0MQqd7lZvMJVx6yUdJHbNbekNr2MOahGi5Zi1ooI1HWXX5BBA9LNSC8MLGuPpHlXkJFkm/TLwOtDgUGNBBaPEH6n1xUQ/jhjSqQM39Rh8EuLdRq8Z1SxpRuizgpkvG3DACGZDU3N19Id0O2wS6S506jaHZmGT7IINx2eNm2SGmCp+25XqZ9CX4yk9oHUO/N11J99qYMSlPfjsGZGOmlDXYfwxG2n9FQtQ7FOdtd1pXNUnQkU2NrgRZZYBjRdkwBIWzmY+Tv+oavixSrncN5e6QZOfK+Bth2eAHoKeS8kzQY3ewmW+j4Nsv6Yc97qCCabSqQicGBE9DJl9Chcg0iIoAp4j2KRMqCiTPLUnufcsW28lG3evjDp8ytAKDyOCK5hEg0vPOAEvdCRclPJqmygMLZZYyHJvuNiE5NO16rkbQSICD1Y3ttYro489o2eHTUvX1ecIIxy5Cc0oAnFKl1X/BGZpzp6rifA0zigdV/ZJdpY/xg/N3EykSnrGf6NuLGP/4fvTLregoiKPmcgiS/whBmn3YjxcLsJPUs9xwups31paQdwpl+mOtP4czSuvce9nu4vOqhjZxu9ik9ILTX9Ef2qqW/PDkMjT3jFqRvmm+XHhzYOneaWzeDqSmCsoG17qFyCxAjddjHWc+juy9R/5R7YQ8z0i6Z5BbTiP3BgYZzaEDTD3K6rN9xBMAwSotciQ6a/dvFbUIPcqX6jub8prUoe17wVdAfJ/h8xkdOhwwKvqcyMJ8cOMH4NUOBjZXeb5hHAx0i5We1T/qyrPzipz4qr//mTWaHjcUPTUfHqecm/PNUchIAG6LmOVgYU8HvkH/RvbPZVIEOXWtwHyAV1kAt2XJ6ne6acfXaVrmaeLr+wTxwkKml6Lj5ouTli9ExryZ9PwECw6cH/QOQEHudJtm+SuKUasLk4acLn3pTyX7vqpjyM0vO4hgnTtv8fxpNZ05G13L/iPYw1Dh/GxOhyOWBQRcMGkSYSEEYtD9rfq9myiXaCucNY9CCwIpPO++FE2auu5IkFZUPmzhebfVf5R8F+EY9AvwApb3+i3HItIcMRJ84wcOsNI8Ge1bKSoNl7VWWQmo8gO5jwd04OFIQvbH2zO1RaGJpLAIOLVAYCfdGTGg/ZrFXpX3k6xk//T+vBJlW4DBvXFpMOpXlOt+ain9fYeyYqnxtC1IzLmkj0E1T3g+xNVo++cOSrsidZagfa5DD1QmrZ+c0I90sFc9z0OCznaI/43ijg9hAdj3TzOpS6SnpsgLU2+BMadsuKO1szaPjDd6edHgdcIuheWBHZ++wfBJGfojoGL+Qbsm3KBTPKxW5VqB/MDKctiS4fQRpjPkUjMorVVVuxAfGHk4F2bV723ou2ek3HDFjQrisjzYjYuoO81sUaWQfpBqC6JkDqYcLg1RATvuA2NoYdukbw88mJQbD9Lq7i732xtyBRk2bgXtz3APnSEYWacZneqxT7/Qr8d9dWyQ==';
 
-export const TRUSTED_RELEASE_KEYS = {
+export const TRUSTED_RELEASE_KEYS = Object.freeze({
   'mldsa44-release-2026-01': SERVICE_PUBLIC_KEY_MLDSA44_B64,
-};
+});
 
 const SECURITY_HEADERS = {
   'Strict-Transport-Security': 'max-age=63072000; includeSubDomains; preload',
@@ -25,9 +25,10 @@ const SECURITY_HEADERS = {
 };
 
 class HttpError extends Error {
-  constructor(status, message) {
+  constructor(status, message, extraHeaders = {}) {
     super(message);
     this.status = status;
+    this.extraHeaders = extraHeaders;
   }
 }
 
@@ -86,7 +87,9 @@ export function verifyReceiptSignatureInWorker(receipt, env = {}) {
   if (env && env.SERVICE_PUBLIC_KEY_MLDSA44_B64) {
     trustedMap['mldsa44-release-2026-01'] = String(env.SERVICE_PUBLIC_KEY_MLDSA44_B64).trim();
   }
-  const pkB64 = trustedMap[keyId];
+  const pkB64 = Object.prototype.hasOwnProperty.call(trustedMap, keyId)
+    ? trustedMap[keyId]
+    : null;
   if (!pkB64) {
     return { valid: false, error: `Untrusted release_key_id: ${keyId}` };
   }
@@ -101,8 +104,20 @@ export function verifyReceiptSignatureInWorker(receipt, env = {}) {
   };
 
   try {
-    // 1. Verify v2 evidence_receipt signature (and optional v2 delivery_signature / outer signature)
-    if (ev && typeof ev.signature === 'string') {
+    if (receipt.delivery_version === 2) {
+      if (!ev || typeof ev !== 'object' || typeof ev.signature !== 'string' || !ev.signature.trim()) {
+        return { valid: false, error: 'Missing mandatory evidence_receipt signature for delivery_version 2' };
+      }
+      if (typeof receipt.delivery_signature !== 'string' || !receipt.delivery_signature.trim()) {
+        return { valid: false, error: 'Missing mandatory delivery_signature for delivery_version 2' };
+      }
+    }
+
+    // 1. Verify v2 evidence_receipt signature (plus mandatory delivery_signature on v2 deliveries and outer signature if present)
+    if (ev && typeof ev === 'object') {
+      if (typeof ev.signature !== 'string' || !ev.signature.trim()) {
+        return { valid: false, error: 'Missing ML-DSA-44 signature in evidence_receipt' };
+      }
       if (ev.signature_scheme && ev.signature_scheme !== 'ml-dsa-44') {
         return { valid: false, error: 'Unsupported evidence_receipt signature_scheme' };
       }
@@ -112,7 +127,7 @@ export function verifyReceiptSignatureInWorker(receipt, env = {}) {
       if (!verifyHexSig(evCanonicalJson, ev.signature)) {
         return { valid: false, error: 'Invalid ML-DSA-44 evidence_receipt signature' };
       }
-      if (receipt.delivery_version === 2 && typeof receipt.delivery_signature === 'string') {
+      if (receipt.delivery_version === 2) {
         if (receipt.delivery_signature_scheme && receipt.delivery_signature_scheme !== 'ml-dsa-44') {
           return { valid: false, error: 'Unsupported delivery_signature_scheme' };
         }
@@ -129,10 +144,17 @@ export function verifyReceiptSignatureInWorker(receipt, env = {}) {
           return { valid: false, error: 'Invalid ML-DSA-44 delivery_signature' };
         }
       }
-      if (receipt !== ev && typeof receipt.signature === 'string') {
+      if (receipt !== ev && typeof receipt.signature === 'string' && receipt.signature.trim()) {
+        const outerScheme = receipt.signature_scheme || 'ml-dsa-44';
+        if (outerScheme !== 'ml-dsa-44') {
+          return { valid: false, error: 'Unsupported outer signature_scheme' };
+        }
         const outerCopy = { ...receipt };
         delete outerCopy.signature;
         delete outerCopy.disclosed_entropy_hex;
+        delete outerCopy.entropy_hex;
+        delete outerCopy.unsealed_bytes;
+        delete outerCopy.unsealed_text;
         if (!verifyHexSig(JSON.stringify(outerCopy), receipt.signature)) {
           return { valid: false, error: 'Invalid outer ML-DSA-44 receipt signature' };
         }
@@ -141,7 +163,7 @@ export function verifyReceiptSignatureInWorker(receipt, env = {}) {
     }
 
     // 2. Verify standard BitBop hex / mldsa44:<hex> signature
-    if (typeof receipt.signature === 'string') {
+    if (typeof receipt.signature === 'string' && receipt.signature.trim()) {
       const scheme = receipt.signature_scheme || 'ml-dsa-44';
       if (scheme !== 'ml-dsa-44') {
         return { valid: false, error: 'Unsupported signature_scheme' };
@@ -154,31 +176,7 @@ export function verifyReceiptSignatureInWorker(receipt, env = {}) {
       return { valid, key_id: keyId, canonical_json: canonicalJson };
     }
 
-    // 3. Verify base64 signature_b64
-    const sigB64 = receipt.signature_b64;
-    if (!sigB64 || typeof sigB64 !== 'string') {
-      return { valid: false, error: 'Missing signature or signature_b64 in receipt' };
-    }
-    const excluded = new Set([
-      'signature_b64',
-      'sig_alg',
-      'signature_scheme',
-      'sealed_envelope',
-      'cipher',
-      'VerifyURL',
-      'verify_url',
-    ]);
-    const canonicalObj = {};
-    for (const k of Object.keys(receipt).sort()) {
-      if (!excluded.has(k) && receipt[k] !== undefined) {
-        canonicalObj[k] = receipt[k];
-      }
-    }
-    const canonicalJson = JSON.stringify(canonicalObj);
-    const sigBytes = new Uint8Array(Buffer.from(sigB64, 'base64'));
-    const msgBytes = new Uint8Array(Buffer.from(canonicalJson, 'utf8'));
-    const valid = ml_dsa44.verify(sigBytes, msgBytes, pkBytes);
-    return { valid: Boolean(valid), key_id: keyId, canonical_json: canonicalJson };
+    return { valid: false, error: 'Missing ML-DSA-44 signature in receipt' };
   } catch (err) {
     return { valid: false, error: err.message || 'ML-DSA-44 verification error' };
   }
@@ -267,7 +265,12 @@ async function apiFetch(env, apiBase, pathname, opts = {}) {
   } catch {
     data = { raw: text };
   }
-  return { status: res.status, data };
+  const extraHeaders = {};
+  const retryAfter = res.headers.get('Retry-After');
+  if (retryAfter) {
+    extraHeaders['Retry-After'] = retryAfter;
+  }
+  return { status: res.status, data, headers: extraHeaders };
 }
 
 function normalizeOrigin(originStr) {
@@ -354,9 +357,15 @@ async function handleSharePayload(parsed, request, env) {
     apiKey = String(env.BITBOP_SAMPLE_API_KEY || env.BITBOP_API_KEY || '').trim();
   }
   if (!apiKey) {
+    if (isSample) {
+      throw new HttpError(
+        401,
+        'Live Sample Demo requires an active BitBop API key. Click "Start Free Trial (10/day)" first to mint a free key.',
+      );
+    }
     throw new HttpError(
       401,
-      'Sender API key required (Authorization: Bearer <key>). Mint a Free Key or run the Sample Demo.',
+      'Sender API key required (Authorization: Bearer <key>). Click "Start Free Trial (10/day)" to mint a free key.',
     );
   }
 
@@ -379,7 +388,7 @@ async function handleSharePayload(parsed, request, env) {
     commitHeaders['X-Forwarded-For'] = clientIp;
   }
 
-  const { status, data } = await apiFetch(env, apiBase, '/escrow/commit', {
+  const { status, data, headers: commitRespHeaders } = await apiFetch(env, apiBase, '/escrow/commit', {
     method: 'POST',
     headers: commitHeaders,
     body: JSON.stringify({
@@ -397,7 +406,11 @@ async function handleSharePayload(parsed, request, env) {
   });
 
   if (status !== 200) {
-    throw new HttpError(status, data?.error || data?.message || `BitBop commit failed (${status})`);
+    throw new HttpError(
+      status,
+      data?.error || data?.message || `BitBop commit failed (${status})`,
+      commitRespHeaders,
+    );
   }
 
   // Verify receipt both via local ML-DSA-44 public key and BitBop /verify endpoint
@@ -548,29 +561,53 @@ export async function decryptSyntheticEnvelopeV2InIsolate(envelopeJsonStr, linkK
 }
 
 /**
+ * Strictly validates BitBop v2 sealed_envelope commitment SHA-256 with zero legacy fallbacks.
+ */
+export function verifySealedEnvelopeCommitment(revealData) {
+  if (!revealData || typeof revealData !== 'object') {
+    throw new Error('Missing BitBop reveal response');
+  }
+  const sealed = revealData.sealed_envelope;
+  if (
+    !sealed ||
+    typeof sealed !== 'object' ||
+    typeof sealed.cipher !== 'string' ||
+    !sealed.cipher ||
+    typeof sealed.kdf !== 'string' ||
+    !sealed.kdf ||
+    typeof sealed.iv_hex !== 'string' ||
+    !sealed.iv_hex ||
+    typeof sealed.ciphertext_b64 !== 'string' ||
+    !sealed.ciphertext_b64
+  ) {
+    throw new Error('Incomplete sealed_envelope metadata in BitBop reveal response');
+  }
+  const expected =
+    revealData.envelope_commitment_sha256 ||
+    (revealData.evidence_receipt && revealData.evidence_receipt.envelope_commitment_sha256);
+  if (typeof expected !== 'string' || !expected.trim()) {
+    throw new Error('Missing mandatory envelope_commitment_sha256 in BitBop reveal response');
+  }
+  const envCommitInput = `${sealed.cipher}:${sealed.kdf}:${sealed.iv_hex}:${sealed.ciphertext_b64}`;
+  const computed = crypto.createHash('sha256').update(envCommitInput, 'utf8').digest('hex');
+  const actual = expected.replace(/^sha256:/i, '').trim().toLowerCase();
+  if (computed !== actual) {
+    throw new Error('Sealed envelope commitment mismatch');
+  }
+  return true;
+}
+
+/**
  * Decrypts outer BitBop /escrow/reveal payload using WebCrypto + ML-KEM-768.
  */
 async function decryptBitBopRevealInIsolate(revealData, secretKeyBytes, kemInstance) {
-  const cipher = revealData.cipher;
-  const sealed = revealData.sealed_envelope;
+  const cipher = revealData && revealData.cipher;
+  const sealed = revealData && revealData.sealed_envelope;
   if (!cipher || !sealed) {
     throw new Error('Missing cipher or sealed_envelope in BitBop reveal response');
   }
 
-  if (revealData.envelope_commitment_sha256) {
-    const envCommitInput = `${sealed.cipher || 'AES-256-GCM'}:${sealed.kdf || 'SHA-256(entropy_hex)'}:${sealed.iv_hex}:${sealed.ciphertext_b64}`;
-    const computed1 = crypto.createHash('sha256').update(envCommitInput, 'utf8').digest('hex');
-    const computed2 = crypto
-      .createHash('sha256')
-      .update(String(sealed.ciphertext_b64 || ''), 'utf8')
-      .digest('hex');
-    const actual = String(revealData.envelope_commitment_sha256)
-      .replace(/^sha256:/i, '')
-      .toLowerCase();
-    if (computed1 !== actual && computed2 !== actual) {
-      throw new Error('Sealed envelope commitment mismatch');
-    }
-  }
+  verifySealedEnvelopeCommitment(revealData);
 
   const kyberCtBytes = Buffer.from(cipher.kyber_ciphertext_hex, 'hex');
   const sharedSecret = await kemInstance.decap(kyberCtBytes, secretKeyBytes);
@@ -713,18 +750,16 @@ async function handleReflectRequest(request, env) {
     const [publicKey, secretKey] = await kem.generateKeyPair();
     const pkHex = Buffer.from(publicKey).toString('hex');
 
-    // Step 0: Non-consuming status check (must pass before reveal)
+    // Step 0: Non-consuming status check (must report BitBop v2 status === 'available')
     const statusResp = await apiFetch(
       env,
       apiBase,
       `/escrow/status?escrow_id=${encodeURIComponent(escrowId)}`,
       { method: 'GET' },
     );
-    const statusState = statusResp.data?.status || statusResp.data?.state || 'available';
     const statusPassed =
       statusResp.status === 200 &&
-      (statusState === 'available' || statusState === 'ready') &&
-      statusResp.data?.burned !== true &&
+      statusResp.data?.status === 'available' &&
       statusResp.data?.escrow_profile === 'secretsender-v2' &&
       statusResp.data?.requires_unlock_key === true;
     steps.push({
@@ -939,7 +974,8 @@ export default {
         return jsonResponse(200, result);
       } catch (e) {
         const status = e instanceof HttpError && e.status ? e.status : 500;
-        return jsonResponse(status, { error: e.message || 'Internal error' });
+        const extra = e instanceof HttpError && e.extraHeaders ? e.extraHeaders : {};
+        return jsonResponse(status, { error: e.message || 'Internal error' }, extra);
       }
     }
 
@@ -954,12 +990,12 @@ export default {
       const headers = { 'Content-Type': 'application/json' };
       const clientIp = request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For');
       if (clientIp) headers['X-Forwarded-For'] = clientIp;
-      const { status, data } = await apiFetch(env, apiBase, '/api/keys/free', {
+      const { status, data, headers: respHeaders } = await apiFetch(env, apiBase, '/api/keys/free', {
         method: 'POST',
         headers,
         body: bodyText,
       });
-      return jsonResponse(status, data);
+      return jsonResponse(status, data, respHeaders);
     }
 
     if (url.pathname === '/api/key-status') {
@@ -1005,12 +1041,12 @@ export default {
       const headers = { 'Content-Type': 'application/json' };
       const clientIp = request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For');
       if (clientIp) headers['X-Forwarded-For'] = clientIp;
-      const { status, data } = await apiFetch(env, apiBase, '/escrow/reveal', {
+      const { status, data, headers: respHeaders } = await apiFetch(env, apiBase, '/escrow/reveal', {
         method: 'POST',
         headers,
         body: bodyText,
       });
-      return jsonResponse(status, data);
+      return jsonResponse(status, data, respHeaders);
     }
 
     if (url.pathname === '/api/escrow/verify') {
@@ -1054,7 +1090,8 @@ export default {
         return jsonResponse(result.ok === false ? 422 : 200, result);
       } catch (e) {
         const status = e instanceof HttpError && e.status ? e.status : 500;
-        return jsonResponse(status, { ok: false, error: e.message || 'Reflector error' });
+        const extra = e instanceof HttpError && e.extraHeaders ? e.extraHeaders : {};
+        return jsonResponse(status, { ok: false, error: e.message || 'Reflector error' }, extra);
       }
     }
 

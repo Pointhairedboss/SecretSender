@@ -1,9 +1,8 @@
 /**
- * Split-Horizon External Cloud Reflector <-> Physical Galaxy S21 Ultra (SM-G998B) UAT Suite
+ * Split-Horizon External Edge Reflector <-> Physical Galaxy S21 Ultra (SM-G998B) UAT Suite
  *
  * Tests https://secrets.bitbop.dev end-to-end across two separate endpoints:
- *   - Peer A (Outside Network): External Agent Reflector running in the cloud
- *     (Google Cloud Run `https://uat-agent-reflector-vwn34fypca-ts.a.run.app/reflect` or Cloudflare Edge `/api/reflect`)
+ *   - Peer A (Outside Network): Cloudflare Edge Reflector (`${PUBLIC_URL}/api/reflect`)
  *   - Peer B (Physical Device): Samsung Galaxy S21 Ultra (R5CR60QL05P) running mobile Chrome
  *     hitting https://secrets.bitbop.dev directly over HTTPS (NO localhost / NO adb reverse!).
  *
@@ -119,29 +118,11 @@ async function waitForUatIdle(page, timeoutMs = 15000) {
   await sleep(200);
 }
 
-let cachedGcpIdentityToken = null;
-function getGcpIdentityToken() {
-  if (cachedGcpIdentityToken) return cachedGcpIdentityToken;
-  if (process.env.GCP_IDENTITY_TOKEN) {
-    cachedGcpIdentityToken = process.env.GCP_IDENTITY_TOKEN.trim();
-    return cachedGcpIdentityToken;
-  }
-  const gcloudPath =
-    process.env.GCLOUD_BIN ||
-    `${process.env.LOCALAPPDATA}\\Google\\Cloud SDK\\google-cloud-sdk\\bin\\gcloud.cmd`;
-  try {
-    cachedGcpIdentityToken = execSync(`"${gcloudPath}" auth print-identity-token`, { encoding: 'utf8' }).trim();
-    return cachedGcpIdentityToken;
-  } catch {
-    return '';
-  }
-}
-
 async function callExternalReflector(payload) {
   const headers = { 'Content-Type': 'application/json' };
-  if (REFLECTOR_URL.includes('.run.app')) {
-    const idTok = getGcpIdentityToken();
-    if (idTok) headers.Authorization = `Bearer ${idTok}`;
+  const reflectorToken = (process.env.REFLECTOR_TOKEN || '').trim();
+  if (reflectorToken) {
+    headers.Authorization = `Bearer ${reflectorToken}`;
   }
   const res = await fetch(REFLECTOR_URL, {
     method: 'POST',
@@ -190,7 +171,7 @@ async function run() {
   }
 
   console.log(`\n================================================================`);
-  console.log(`  Split-Horizon UAT: External Reflector <-> Physical S21 Ultra`);
+  console.log(`  Split-Horizon UAT: Cloudflare Edge Reflector <-> Physical S21`);
   console.log(`  Public Target : ${PUBLIC_URL}`);
   console.log(`  Reflector URL : ${REFLECTOR_URL}`);
   console.log(`  S21 Serial    : ${S21_SERIAL}`);
@@ -200,8 +181,8 @@ async function run() {
   const extToS21Secret = REFLECTOR_SYNTHETIC_PLAINTEXT;
   const extToS21Pin = '442288';
 
-  // EXT-01: Probe External Agent Reflector in the Cloud
-  await check('EXT-01', 'External Agent Reflector responds from cloud edge with datacenter & Hermes Google endpoint telemetry', async () => {
+  // EXT-01: Probe Edge Reflector
+  await check('EXT-01', 'Cloudflare Edge Reflector responds with datacenter & runtime telemetry', async () => {
     const ping = await callExternalReflector({ action: 'ping' });
     externalTelemetry = ping.edge_telemetry;
     if (!externalTelemetry || !externalTelemetry.provider) {
@@ -210,10 +191,10 @@ async function run() {
     return externalTelemetry;
   });
 
-  // EXT-02: Outside Network -> Physical S21 (External Reflector seals secret; S21 claims & decrypts over HTTPS)
+  // EXT-02: Outside Network -> Physical S21 (Edge Reflector seals synthetic envelope; S21 claims & decrypts over HTTPS)
   await check(
     'EXT-02',
-    'Outside -> S21: External Reflector seals secret in cloud; physical S21 claims, verifies ML-DSA-44 & decrypts via ML-KEM-768',
+    'Outside -> S21: Edge Reflector seals synthetic Client Envelope v2; physical S21 claims, verifies ML-DSA-44 & decrypts via ML-KEM-768',
     async () => {
       const sealed = await callExternalReflector({
         action: 'seal',
@@ -221,7 +202,7 @@ async function run() {
       });
       extToS21Share = sealed.share;
       if (!extToS21Share?.escrow_id || !extToS21Share?.commit_verified) {
-        throw new Error('External reflector failed to seal or verify commit receipt');
+        throw new Error('Edge reflector failed to seal or verify commit receipt');
       }
 
       const claimUrlWithUat = `${withUatQuery(extToS21Share.claim_url)}#${REFLECTOR_SYNTHETIC_LINK_KEY_B64U}`;
@@ -291,7 +272,7 @@ async function run() {
     return { burnedOnS21: state?.burned };
   });
 
-  // EXT-04: Physical S21 -> Outside Network (S21 triggers synthetic seal; External Reflector claims & decrypts in cloud)
+  // EXT-04: Synthetic Seal + Edge Reflector Claim
   let s21ToExtEscrowId = null;
   let s21ToExtClaimUrl = null;
   const s21ToExtSecret = REFLECTOR_SYNTHETIC_PLAINTEXT;
@@ -299,7 +280,7 @@ async function run() {
 
   await check(
     'EXT-04',
-    'S21 -> Outside: Physical S21 seals synthetic envelope over HTTPS; External Reflector probes 403 wrong PIN, decrypts 200 via ML-KEM-768, verifies ML-DSA-44 & confirms 409 burn',
+    'Edge Reflector Claim: Seals synthetic envelope; Reflector probes 403 wrong PIN, decrypts 200 via ML-KEM-768, verifies ML-DSA-44 & confirms 409 burn',
     async () => {
       const sealedOnEdge = await callExternalReflector({
         action: 'seal',
@@ -319,11 +300,11 @@ async function run() {
 
       if (reflectClaim.decrypted_plaintext !== s21ToExtSecret) {
         throw new Error(
-          `External Reflector decrypted "${reflectClaim.decrypted_plaintext}" != "${s21ToExtSecret}"`
+          `Edge Reflector decrypted "${reflectClaim.decrypted_plaintext}" != "${s21ToExtSecret}"`
         );
       }
       if (!reflectClaim.reveal_verified) {
-        throw new Error('External Reflector ML-DSA-44 reveal verification failed');
+        throw new Error('Edge Reflector ML-DSA-44 reveal verification failed');
       }
       if (reflectClaim.wrong_pin_status !== 403) {
         throw new Error(`Expected wrong PIN probe status 403, got ${reflectClaim.wrong_pin_status}`);
@@ -343,10 +324,10 @@ async function run() {
     }
   );
 
-  // EXT-05: S21 verifies that the secret claimed by the External Reflector is burned (HTTP 409)
+  // EXT-05: S21 verifies that the secret claimed by the Edge Reflector is burned (HTTP 409)
   await check(
     'EXT-05',
-    'S21 -> Outside Burn Sync: Physical S21 opens the URL claimed by the External Reflector and confirms HTTP 409 Burned state',
+    'S21 -> Outside Burn Sync: Physical S21 opens the URL claimed by the Edge Reflector and confirms HTTP 409 Burned state',
     async () => {
       const targetUrl = s21ToExtClaimUrl
         ? `${withUatQuery(s21ToExtClaimUrl)}#${REFLECTOR_SYNTHETIC_LINK_KEY_B64U}`
@@ -367,10 +348,10 @@ async function run() {
     }
   );
 
-  // EXT-06: Outside -> S21 Time-Lock Embargo (425 Too Early) + Live Countdown + Auto-Decrypt at 00:00:00
+  // EXT-06: Outside -> S21 Time-Lock Embargo + Live Countdown + Auto-Decrypt at 00:00:00
   await check(
     'EXT-06',
-    'Outside -> S21 Time-Lock: External Reflector seals 6s embargoed secret; S21 displays HH:MM:SS countdown (425) and auto-decrypts at 00:00:00',
+    'Outside -> S21 Time-Lock: Edge Reflector seals 6s embargoed secret; S21 displays HH:MM:SS countdown and auto-decrypts at 00:00:00',
     async () => {
       const timelockSecret = REFLECTOR_SYNTHETIC_PLAINTEXT;
       const timelockPin = '556677';
@@ -400,82 +381,27 @@ async function run() {
   // Optional EXT-07: Multi-Agent Concurrent Swarm (--swarm <N>)
   const swarmArgIdx = process.argv.indexOf('--swarm');
   const swarmCount = swarmArgIdx !== -1 ? Number(process.argv[swarmArgIdx + 1] || 4) : Number(process.env.UAT_SWARM_COUNT || 0);
-  const browserMode = process.argv.includes('--browser') || process.env.UAT_REFLECTOR_MODE === 'browser';
 
   if (swarmCount > 0) {
     await check(
       'EXT-07',
-      `Multi-Agent Cloud Swarm: ${swarmCount} parallel external agents (${browserMode ? 'browser_seal + browser_claim' : 'seal + claim'}) execute concurrently`,
+      `Multi-Agent Edge Swarm: ${swarmCount} parallel external agents (seal + claim) execute concurrently`,
       async () => {
         const agents = Array.from({ length: swarmCount }, (_, idx) => idx + 1);
         const swarmOutcomes = await Promise.all(
           agents.map(async (agentId) => {
             const pin = String(100000 + agentId * 1111);
-            if (browserMode) {
-              const s = await callExternalReflector({ action: 'browser_seal', pin });
-              const c = await callExternalReflector({
-                action: 'browser_claim',
-                escrow_id: s.escrow_id,
-                claim_url: s.claim_url,
-                pin,
-              });
-              if (c.decrypted_plaintext !== REFLECTOR_SYNTHETIC_PLAINTEXT) throw new Error(`Agent ${agentId} mismatch`);
-              return { agentId, escrowId: s.escrow_id, verified: c.reveal_verified, revision: c.edge_telemetry?.revision };
-            } else {
-              const s = await callExternalReflector({ action: 'seal', pin });
-              const c = await callExternalReflector({
-                action: 'claim',
-                escrow_id: s.share.escrow_id,
-                pin,
-              });
-              if (c.decrypted_plaintext !== REFLECTOR_SYNTHETIC_PLAINTEXT) throw new Error(`Agent ${agentId} mismatch`);
-              return { agentId, escrowId: s.share.escrow_id, verified: c.reveal_verified, colo: c.edge_telemetry?.colo };
-            }
+            const s = await callExternalReflector({ action: 'seal', pin });
+            const c = await callExternalReflector({
+              action: 'claim',
+              escrow_id: s.share.escrow_id,
+              pin,
+            });
+            if (c.decrypted_plaintext !== REFLECTOR_SYNTHETIC_PLAINTEXT) throw new Error(`Agent ${agentId} mismatch`);
+            return { agentId, escrowId: s.share.escrow_id, verified: c.reveal_verified, colo: c.edge_telemetry?.colo };
           })
         );
-        return { concurrentAgents: swarmCount, mode: browserMode ? 'browser' : 'protocol', swarmOutcomes };
-      }
-    );
-  }
-
-  // Optional EXT-08: Autonomous Hermes Google Vertex AI Browser Loop (--hermes)
-  const hermesMode = process.argv.includes('--hermes') || process.env.UAT_HERMES_LOOP === '1';
-  if (hermesMode) {
-    await check(
-      'EXT-08',
-      'Hermes Google Vertex Endpoint Loop -> S21: Cloud Run Reflector queries Google Vertex AI (hermes.yaml), drives headless Chromium to seal secret, and physical S21 decrypts it',
-      async () => {
-        const hermesPin = '774411';
-        const hermesSealed = await callExternalReflector({
-          action: 'hermes_uat',
-          pin: hermesPin,
-        });
-        if (!hermesSealed.escrow_id) {
-          throw new Error(`Hermes Google Vertex loop did not produce an escrow_id: ${JSON.stringify(hermesSealed.hermes_llm)}`);
-        }
-
-        const claimUrl = `${PUBLIC_URL}/?escrow_id=${encodeURIComponent(hermesSealed.escrow_id)}&uat=1#${REFLECTOR_SYNTHETIC_LINK_KEY_B64U}`;
-        await gotoS21(page, claimUrl);
-        await waitForUatIdle(page);
-        await fillS21(page, '#unlock', hermesPin);
-        await clickS21(page, '#reveal-btn');
-        const s21Decrypted = await waitForS21(
-          page,
-          () => document.getElementById('pw-display')?.textContent || null,
-          20000,
-          'Hermes Vertex secret decrypted on S21'
-        );
-        if (!s21Decrypted) {
-          throw new Error('S21 failed to decrypt Hermes Vertex secret');
-        }
-
-        return {
-          escrowId: hermesSealed.escrow_id,
-          hermesEndpoint: hermesSealed.hermes_llm?.endpoint,
-          hermesModel: hermesSealed.hermes_llm?.model,
-          hermesReasoning: hermesSealed.hermes_llm?.reasoning,
-          s21DecryptedMatches: true,
-        };
+        return { concurrentAgents: swarmCount, mode: 'protocol', swarmOutcomes };
       }
     );
   }

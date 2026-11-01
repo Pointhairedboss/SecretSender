@@ -1,146 +1,110 @@
-# SecretSender
+# SecretSender — Zero-Knowledge Post-Quantum One-Time Secret Handover
 
-**SecretSender** is a lightweight, zero-storage one-time password and secret sharing web application — **powered by [BitBop](https://www.bitbop.dev)**.
+**Production URL:** `https://secret.bitbop.io`  
+**Upstream Hardware Entropy & Escrow Engine:** `https://api.bitbop.dev` (`bitbop-api` Cloudflare Worker Service Binding)
 
-It lets an administrator or sender seal a sensitive password (with an optional PIN and an optional **Future Reveal Date / Time**), share the Claim URL and Unlock Key via native mobile SMS or clipboard, and allows the recipient to unseal and verify the secret once in their browser using **NIST FIPS 203 `ML-KEM-768`** + **WebCrypto `AES-256-GCM`** + **NIST FIPS 204 `ML-DSA-44`** provenance receipts.
-
----
-
-## Key Features
-
-1. **Zero Local Database (Hardware-Backed Burn-on-Read)**
-   - Secrets (`≤512 bytes`) are sealed in BitBop hardware escrow (`reveal_policy: "once"`, `store_sealed_envelope: true`) using 32 bytes of NIST SP 800-90B verified physical hardware quantum entropy.
-   - Wrong PIN attempts return `HTTP 403 Forbidden` **without** burning the secret (protected by per-IP PBKDF2-HMAC-SHA256 exponential backoff).
-   - The first valid reveal permanently burns the escrow record; any subsequent attempt returns `HTTP 409 Conflict`.
-
-2. **Future Reveal Date & Final 24-Hour `HH:MM:SS` Countdown (Zero URL Side-Channel)**
-   - Senders can configure an immediate reveal or any future reveal date/time (`unlock_after_seconds`).
-   - The generated Claim URL carries **only** `?escrow_id=<uuid>` — no side-channel dates or keys are leaked in the URL.
-   - When a recipient opens a time-locked Claim URL before `unlock_at`:
-     - Their browser queries `https://api.bitbop.dev/escrow/reveal` (`HTTP 425 Too Early`) to retrieve the authoritative `unlock_at` timestamp.
-     - Displays the exact **Available Date & Time**.
-     - During the **final 24 hours (`<= 86,400s`)**, displays a live ticking **`HH:MM:SS` countdown clock** (`23:59:59` $\rightarrow$ `00:00:00`).
-     - If the recipient pre-enters their Unlock Key while the countdown is running, the browser **automatically** decrypts and displays the secret at `00:00:00`.
-
-3. **Zero Further Queries to the App Server on Reveal**
-   - Once the Claim page (`/?escrow_id=...`) loads in the recipient's browser, **zero HTTP requests are sent back to the `SecretSender` server** to check the countdown, decrypt the secret, or verify provenance.
-   - The recipient's browser generates an ephemeral **`ML-KEM-768`** keypair, calls `https://api.bitbop.dev/escrow/reveal` directly, decapsulates the 32-byte hardware entropy key, decrypts the `AES-256-GCM` envelope in `window.crypto.subtle`, and verifies the **`ML-DSA-44`** signature against `https://api.bitbop.dev/verify`.
-
-4. **Mobile-First SMS & Provenance Verification**
-   - Includes a one-tap **`Send via SMS`** (`sms:?body=...`) link that opens the phone's native messaging app pre-populated with the Claim URL, Unlock Key, and a deep-link to [`https://www.bitbop.dev/provenance`](https://www.bitbop.dev/provenance) so the recipient can independently audit the hardware beacon block and receipt signature.
+SecretSender is a single-runtime **Cloudflare Edge Worker + Static Assets** application (`worker/index.mjs` + `wrangler.jsonc`) for one-time password and credential sharing with future reveal embargoes, cross-platform SMS handoff, local ISO/IEC 18004 QR scanning, and browser-side post-quantum cryptography powered by BitBop Hardware Quantum Escrow.
 
 ---
 
-## How It Works
+## 1. Architecture (Single-Runtime Cloudflare Edge)
 
-```mermaid
-sequenceDiagram
-    autonumber
-    actor Admin as Sender / Admin
-    participant App as SecretSender (server.mjs)
-    participant Edge as BitBop Edge (api.bitbop.dev)
-    actor User as Recipient Browser (Mobile/Desktop)
-
-    Admin->>App: POST /api/share { password, unlockKey?, unlockAfterSeconds? }
-    App->>Edge: POST /escrow/commit (store_sealed_envelope: true, reveal_policy: "once")
-    Edge-->>App: Signed ML-DSA-44 Commit Receipt + escrow_id + unlock_at
-    App->>Edge: POST /verify (Verify Commit Receipt)
-    App-->>Admin: Claim URL (/?escrow_id=...) + Unlock Key + SMS Link + Provenance Link
-    Admin->>User: Send Claim URL + Unlock Key via SMS
-
-    User->>App: GET /?escrow_id=... (Loads HTML + mlkem.browser.js)
-    Note over User,Edge: Zero further queries to SecretSender server!
-    User->>Edge: POST /escrow/reveal (Status probe before PIN)
-    alt Before unlock_at (HTTP 425 Too Early)
-        Edge-->>User: { unlock_at, remaining_seconds }
-        Note over User: Displays Available Date + HH:MM:SS Countdown (last 24h)
-    end
-    User->>Edge: POST /escrow/reveal { escrow_id, unlock_key, kyber_public_key }
-    Edge-->>User: HTTP 200 { cipher (ML-KEM-768), sealed_envelope, ML-DSA-44 signature } (Record Burned)
-    Note over User: Browser decapsulates ML-KEM-768 + WebCrypto AES-256-GCM
-    User->>Edge: POST /verify (Verify ML-DSA-44 Reveal Receipt)
-    User->>Edge: 2nd POST /escrow/reveal -> HTTP 409 Conflict (Permanently Burned)
-```
+- **Edge Worker Entrypoint (`worker/index.mjs`):** Configured in `wrangler.jsonc` with `assets.directory = "./public"` and `assets.run_worker_first = true` so strict security headers (`Content-Security-Policy`, `Strict-Transport-Security`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`), path-traversal defenses, and `/api/*` routes execute at the Cloudflare edge before static asset serving.
+- **Zero-Hop Upstream Binding (`BITBOP_API`):** Communicates directly with the `bitbop-api` Worker via Cloudflare Service Binding (`wrangler.jsonc`), eliminating public-internet round-trips between `SecretSender` and `BitBopCoordinator`.
+- **Self-Contained Browser Bundle (`mlkem.browser.js` -> `public/mlkem.browser.js`):** Built deterministically by `scripts/build_cloudflare.mjs` from `scripts/browser_bundle_entry.mjs` using `esbuild`, bundling:
+  - `mlkem` (`MlKem768` NIST FIPS 203 ML-KEM-768 key encapsulation)
+  - `@noble/post-quantum/ml-dsa.js` (`ml_dsa44` NIST FIPS 204 ML-DSA-44 signature verification pinned to `mldsa44-release-2026-01`)
+  - `qrcode/lib/core/qrcode.js` (`createQrMatrix` ISO/IEC 18004 scannable QR matrix encoder with zero external network calls)
+- **Single Source of Truth:** Legacy standalone Node servers (`server.mjs`) and external Cloud Run reflector containers (`cloudrun-reflector/`) have been permanently retired.
 
 ---
 
-## Quick Start (Local Development)
+## 2. Client Envelope v2 Zero-Knowledge Protocol
 
-### Prerequisites
-- **Node.js** `>= 20.0.0`
+Neither `SecretSender` nor `bitbop-api` ever receives the user's plaintext secret or URL fragment key:
 
-### Run Locally
+1. **Browser Envelope Encryption (Sender):**
+   - Validates UTF-8 secret size (`1..512` bytes) and mandatory out-of-band Unlock Key / PIN (`4..64` characters).
+   - Generates a random 256-bit `linkKey` (encoded as a 43-char Base64URL `#<linkKeyB64u>` URL fragment that never leaves the browser over HTTP), 128-bit `salt`, 96-bit `nonce`, and UUIDv4 `share_id`.
+   - Derives an `AES-256-GCM` key via `HKDF-SHA256` (`info = "secretsender:envelope:v2:aes256gcm"`) and seals the UTF-8 secret with authenticated additional data (`AAD = "secretsender:envelope:v2:<share_id>:<salt_b64u>:<nonce_b64u>"`).
+   - Submits only the opaque `client_envelope` (`v: 2`), `unlockKey` (PIN), optional embargo (`0..518400s` / max 6 days), and retention TTL (`60..604800s` / max 7 days, invariant `ttl >= delay + 3600s`) to `POST /api/share` with `Authorization: Bearer <bb_free_...|bb_live_...>`. Plaintext fields (`password`, `secret`, `plaintext`) are rejected with `HTTP 400`.
+2. **Hardware Quantum Escrow Commit (`escrow_profile: "secretsender-v2"`):**
+   - `worker/index.mjs` commits the canonicalized `client_envelope` to BitBop `/escrow/commit` using `idempotency_key = share_id`, `store_sealed_envelope: true`, and `reveal_policy: "once"`.
+   - Verifies the returned `ML-DSA-44` `evidence_receipt` (`receipt_version: 2`) both locally in the Worker isolate (`verifyReceiptSignatureInWorker`) and via upstream `/verify`, then verifies again locally in the sender's browser before displaying the share card.
+3. **Local Scannable QR Code & Cross-Platform Out-of-Band Handoff:**
+   - Renders an offline, camera-scannable ISO/IEC 18004 SVG QR code (`errorCorrectionLevel: 'M'`, mandatory 4-module white quiet zone, `shape-rendering="crispEdges"`, `188×188 px`) encoding the full claim URL (`https://<origin>/?escrow_id=<uuid>#<43-char-linkKeyB64u>`).
+   - Generates a cross-platform `sms:` URI (`sms:?&body=...` on iOS, `sms:?body=...` on Android/other) containing the claim link and `Share PIN separately` so the link and PIN are never bundled in a single message.
+4. **Recipient Fragment Scrubbing, Status Probe & Dual-Layer Browser Decryption:**
+   - On load of `/?escrow_id=<uuid>#<linkKeyB64u>`, the recipient browser extracts `#<linkKeyB64u>` into a 5-minute `sessionStorage` claim session alongside an ephemeral `ML-KEM-768` keypair + `claim_id`, and immediately scrubs the URL bar via `history.replaceState(null, '', '/?escrow_id=<uuid>')`.
+   - Probes `GET /api/escrow/status` (non-consuming): handles `available`, `time_locked` (rendering a live `HH:MM:SS` countdown in the final 24h and auto-decrypting at `00:00:00` if the PIN is pre-entered), `claimed` / `revealed_and_burned` (`409`), `expired` (`410`), and `404`.
+   - On reveal (`POST /api/escrow/reveal`), wrong PIN attempts return `HTTP 403` without burning the secret, escalating to `HTTP 429` exponential PIN backoff on repeated failures per IP.
+   - A valid PIN returns a `delivery_version: 2` response (`cipher` + `sealed_envelope` + `evidence_receipt` + `delivery_signature`). Same-claimant retries (`claim_id` + `kyber_public_key` hash) remain idempotent for 5 minutes against network drops, while any competing claimant receives `HTTP 409 Conflict`, and a 30-day cryptographic `evidence_receipt` tombstone is preserved after burn.
+   - The browser strictly verifies `envelope_commitment_sha256` (`SHA-256("${cipher}:${kdf}:${iv_hex}:${ciphertext_b64}")`), verifies both `evidence_receipt` and `delivery_signature` (`ML-DSA-44`) locally and via `/api/escrow/verify`, decapsulates `ML-KEM-768` + `AES-256-GCM` to recover `client_envelope`, and decrypts the inner secret using `#<linkKeyB64u>`.
+
+---
+
+## 3. Native Edge Synthetic Self-Test Reflector (`POST /api/reflect`)
+
+To support external zero-knowledge synthetic diagnostics without Cloud Run or external containers, `worker/index.mjs` exposes `POST /api/reflect`.
+
+### Security & Zero-Knowledge Guardrails
+- **Fixed Synthetic Constants Only:** Uses internal constants `REFLECTOR_SYNTHETIC_PLAINTEXT` (`"SYNTHETIC-REFLECTOR-PROBE-V2"`) and `REFLECTOR_SYNTHETIC_LINK_KEY_B64U`.
+- **Strict Rejection (`HTTP 400`):** Any request body supplying `password`, `secret`, `plaintext`, `synthetic_secret`, `link_key`, `link_key_b64u`, or a `claim_url` containing a `#` fragment is immediately rejected with `HTTP 400`.
+
+### Actions & Schemas
+
+1. **Ping (`{"action": "ping"}`):**
+   Returns `{ "ok": true, "action": "ping", "edge_telemetry": { "colo", "country", "httpProtocol", "tlsVersion", ... } }`.
+2. **Synthetic Seal (`{"action": "seal", "pin": "948201", "ttlSeconds": 3600}`):**
+   Wraps `REFLECTOR_SYNTHETIC_PLAINTEXT` in a fresh Client Envelope v2 inside the Worker isolate and commits it via `secretsender-v2` (using caller `Authorization: Bearer <key>` or `BITBOP_API_KEY`). Returns `{ "ok": true, "action": "seal", "share": { "escrow_id", "claim_url", "pin", "commit_verified": true, ... } }`.
+3. **Synthetic Claim & 5-Step Audit (`{"action": "claim", "escrow_id": "<uuid>", "pin": "948201"}`):**
+   Executes and verifies all five protocol invariants against live `bitbop-api`:
+   - `status_precheck`: `GET /escrow/status` returns `200`, `status === "available"`, `escrow_profile === "secretsender-v2"`, `requires_unlock_key === true`.
+   - `wrong_pin_probe`: `POST /escrow/reveal` with an invalid PIN returns `HTTP 403` without burning the escrow.
+   - `mlkem768_aes256gcm_decrypt`: `POST /escrow/reveal` with valid PIN + ephemeral `ML-KEM-768` keypair unseals both hardware outer envelope and inner Client Envelope v2 to match `REFLECTOR_SYNTHETIC_PLAINTEXT`.
+   - `mldsa44_receipt_verify`: Dual local (`ML-DSA-44`) + upstream `/verify` validation of `evidence_receipt` and `delivery_signature`.
+   - `burn_on_read_409_check`: Second reveal with a distinct `claim_id` returns `HTTP 409 Conflict`.
+
+---
+
+## 4. Local Development, Build & Verification
+
+### Build Static Assets & Browser Bundle
 ```bash
-git clone https://github.com/Pointhairedboss/SecretSender.git
-cd SecretSender
 npm install
+npm run build:cf
+```
+Bundles `scripts/browser_bundle_entry.mjs` into `mlkem.browser.js` + `public/mlkem.browser.js` and generates `public/index.html` from `scripts/client_template.mjs`.
+
+### Local Edge Preview
+```bash
 npm start
 ```
+Builds Cloudflare assets and launches `wrangler dev --port 5179`.
 
-Open **`http://localhost:5179`** in your browser.
-
-> **Zero-Config API Key Provisioning**: If `BITBOP_API_KEY` is not set in your environment, `server.mjs` automatically self-provisions a Free Tier BitBop API key (`bb_free_...`, 500 requests/day, 60-day TTL) via `POST https://api.bitbop.dev/api/keys/free` using `ML-KEM-768` on startup.
-
-### Testing on a Physical Android Phone over USB (ADB)
+### Full E2E, Adversarial & Cross-Repo Verification (`npm test`)
 ```bash
-adb reverse tcp:5179 tcp:5179
-adb shell am start -a android.intent.action.VIEW -d "http://localhost:5179" com.android.chrome
+npm test
 ```
+Runs all test suites against the real `worker/index.mjs` coupled directly in-process to the real `bitbop-quantum-node` Worker + SQLite-backed `BitBopCoordinator` (`node:sqlite` `DatabaseSync`, hardware-sealed 64 KiB beacon blocks, real `Ed25519` + `ML-DSA-44` cryptographic signing, and real `pngjs` + `jsqr` QR pixel decoding in headless Chromium):
+- `tests/e2e/tier1_features.test.mjs` — Atomic feature, API validation, PIN backoff (`429`), and scannable QR pixel decode tests
+- `tests/e2e/tier2_boundaries.test.mjs` — Payload size, PIN length, embargo, and retention TTL boundary matrix
+- `tests/e2e/tier3_combinations.test.mjs` — Pairwise timelock + wrong PIN + burn-on-read state transitions
+- `tests/e2e/tier4_scenarios.test.mjs` — Multi-tab sender/recipient journeys, live `HH:MM:SS` auto-reveal, mobile S21 QR camera scan simulation, and receipt tampering rejection
+- `tests/adversarial_challenge_m1.test.mjs` — Raw TCP/HTTP path-traversal, verb fuzzing, and SVG asset header integrity
+- `tests/cross_repo_live_bitbop.test.mjs` — Direct Worker-to-Worker `SecretSender` <-> `BitBop` integration suite
+- `tests/verify_m1_challenger2.mjs` — Cryptographic & live runtime Challenger verification
 
----
-
-## Deployment Guide
-
-### Environment Variables
-
-| Variable | Default | Description |
-| :--- | :--- | :--- |
-| `PORT` | `5179` | HTTP port to listen on |
-| `HOST` | `127.0.0.1` | Bind address (`0.0.0.0` for containers/VPS) |
-| `BITBOP_API_KEY` | *(auto-minted)* | Your BitBop API key (`bb_free_...` or `bb_live_...` from [`bitbop.dev/get-key`](https://www.bitbop.dev/get-key)) |
-| `PUBLIC_ORIGIN` | *(auto-detected)* | Optional public base URL override (e.g. `https://secrets.example.com`) |
-
-### Option 1: Linux VPS / systemd + Reverse Proxy (Caddy / Nginx / Cloudflare Tunnel)
-1. Clone into `/opt/secret-sender` and install dependencies:
-   ```bash
-   git clone https://github.com/Pointhairedboss/SecretSender.git /opt/secret-sender
-   cd /opt/secret-sender && npm ci --omit=dev
-   ```
-2. Run under `systemd` (or PM2) bound to `127.0.0.1:5179` with your `BITBOP_API_KEY`:
-   ```ini
-   [Unit]
-   Description=SecretSender One-Time Password Service
-   After=network.target
-
-   [Service]
-   Type=simple
-   WorkingDirectory=/opt/secret-sender
-   Environment=HOST=127.0.0.1
-   Environment=PORT=5179
-   Environment=BITBOP_API_KEY=bb_live_your_key_here
-   ExecStart=/usr/bin/node /opt/secret-sender/server.mjs
-   Restart=always
-
-   [Install]
-   WantedBy=multi-user.target
-   ```
-3. Point Caddy, Nginx, or `cloudflared` to `http://127.0.0.1:5179` with HTTPS enabled (HTTPS or `localhost` is required by browsers to expose `window.crypto.subtle` WebCrypto).
-
-### Option 2: Fly.io / Render / Railway / Docker
-Run with `HOST=0.0.0.0`:
-```dockerfile
-FROM node:22-alpine
-WORKDIR /app
-COPY package*.json ./
-RUN npm ci --omit=dev
-COPY server.mjs mlkem.browser.js ./
-ENV HOST=0.0.0.0 PORT=5179
-EXPOSE 5179
-CMD ["node", "server.mjs"]
-```
-
----
-
-<p align="center">
-  <a href="https://www.bitbop.dev">powered by <strong>BitBop</strong></a>
-</p>
+### UAT Suites
+- **Deterministic Galaxy S21 (`412×915`) UAT (with real `jsqr` PNG pixel decode):**
+  ```bash
+  npm run uat:deterministic
+  ```
+- **Model-Driven Exploratory UAT (requires OpenAI-compatible LLM server at `UAT_LLM_URL` / `http://localhost:8084/v1/chat/completions`; fails fast if unreachable unless `--deterministic-fallback` is passed explicitly):**
+  ```bash
+  npm run uat:model
+  ```
+- **External Reflector + S21 Loop:**
+  ```bash
+  npm run uat:external
+  ```

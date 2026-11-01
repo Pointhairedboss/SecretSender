@@ -415,10 +415,11 @@
 
   .qr-box, .qr-wrap {
     background: #FFFFFF;
-    padding: 10px;
+    padding: 8px;
     border-radius: 8px;
-    width: 168px;
+    width: 204px;
     max-width: 100%;
+    box-sizing: border-box;
     margin: 10px auto;
     display: flex;
     align-items: center;
@@ -426,9 +427,10 @@
   }
   .qr-box svg, .qr-wrap svg {
     max-width: 100%;
-    width: 100%;
-    height: auto;
+    width: 188px;
+    height: 188px;
     display: block;
+    border-radius: 6px;
   }
 
   .scope-notice {
@@ -626,7 +628,7 @@
       </div>
       <div class="row" style="margin-top:6px">
         <button type="button" class="btn btn-secondary" id="check-key-btn">Check Quota Status</button>
-        <button type="button" class="btn btn-secondary" id="sample-demo-btn">Run 45s Sample Demo</button>
+        <button type="button" class="btn btn-secondary" id="sample-demo-btn">Run Live Sample Demo</button>
       </div>
       <div class="membership-status" id="key-status-box">Explicit onboarding: click "Start Free Trial (10/day)" to mint a self-service key, or enter your Builder ($5.00 USD/mo, 500 handovers/mo) key.</div>
     </div>
@@ -699,7 +701,6 @@
 
 <script>
 (function() {
-  var BITBOP_API = 'https://api.bitbop.dev';
   var params = new URLSearchParams(window.location.search);
   var escrowId = params.get('escrow_id');
   var selectedPresetSeconds = 0;
@@ -1087,56 +1088,44 @@
     return new TextDecoder().decode(plainBuf);
   }
 
-  // Pure Browser-Side Deterministic SVG Visual Code / QR Matrix (Zero External Requests)
+  // Pure Browser-Side ISO/IEC 18004 Scannable SVG QR Code (Zero External Requests)
   function createLocalQrSvgElement(text) {
-    var bytes = new TextEncoder().encode(text);
-    var size = 29;
-    var grid = [];
-    for (var r = 0; r < size; r++) {
-      grid[r] = new Uint8Array(size);
+    if (!window.BitBopMlKem || typeof window.BitBopMlKem.createQrMatrix !== 'function') {
+      throw new Error('QR encoder unavailable: BitBopMlKem.createQrMatrix is missing');
     }
-    function drawFinder(r0, c0) {
-      for (var dr = 0; dr < 7; dr++) {
-        for (var dc = 0; dc < 7; dc++) {
-          var border = dr === 0 || dr === 6 || dc === 0 || dc === 6;
-          var inner = dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4;
-          grid[r0 + dr][c0 + dc] = (border || inner) ? 1 : 0;
-        }
-      }
+    var matrix = window.BitBopMlKem.createQrMatrix(text, { errorCorrectionLevel: 'M' });
+    if (!matrix || typeof matrix.size !== 'number' || !matrix.data || matrix.data.length !== matrix.size * matrix.size) {
+      throw new Error('QR encoder returned an invalid module matrix');
     }
-    drawFinder(0, 0);
-    drawFinder(0, size - 7);
-    drawFinder(size - 7, 0);
-    for (var i = 8; i < size - 8; i++) {
-      grid[6][i] = (i % 2 === 0) ? 1 : 0;
-      grid[i][6] = (i % 2 === 0) ? 1 : 0;
-    }
-    var bitIdx = 0;
-    for (var row = 0; row < size; row++) {
-      for (var col = 0; col < size; col++) {
-        var inFinder = (row < 8 && col < 8) || (row < 8 && col >= size - 8) || (row >= size - 8 && col < 8) || row === 6 || col === 6;
-        if (inFinder) continue;
-        var b = bytes[Math.floor(bitIdx / 8) % bytes.length];
-        var bit = (b >> (7 - (bitIdx % 8))) & 1;
-        grid[row][col] = bit ^ ((row + col) % 2 === 0 ? 1 : 0);
-        bitIdx++;
-      }
-    }
+    var size = matrix.size;
+    var margin = 4;
+    var total = size + margin * 2;
     var ns = 'http://www.w3.org/2000/svg';
     var svg = document.createElementNS(ns, 'svg');
-    svg.setAttribute('viewBox', '0 0 ' + (size + 4) + ' ' + (size + 4));
+    svg.setAttribute('xmlns', ns);
+    svg.setAttribute('viewBox', '0 0 ' + total + ' ' + total);
+    svg.setAttribute('width', '188');
+    svg.setAttribute('height', '188');
+    svg.setAttribute('shape-rendering', 'crispEdges');
     svg.setAttribute('role', 'img');
-    svg.setAttribute('aria-label', 'Local Share Link QR Code');
+    svg.setAttribute('aria-label', 'One-time secret claim QR code');
+    svg.style.display = 'block';
+    svg.style.width = '188px';
+    svg.style.height = '188px';
+    svg.style.maxWidth = '100%';
+    svg.style.borderRadius = '6px';
+
     var bg = document.createElementNS(ns, 'rect');
-    bg.setAttribute('width', String(size + 4));
-    bg.setAttribute('height', String(size + 4));
+    bg.setAttribute('width', String(total));
+    bg.setAttribute('height', String(total));
     bg.setAttribute('fill', '#FFFFFF');
     svg.appendChild(bg);
+
     var pathData = '';
-    for (var y = 0; y < size; y++) {
-      for (var x = 0; x < size; x++) {
-        if (grid[y][x]) {
-          pathData += 'M' + (x + 2) + ',' + (y + 2) + 'h1v1h-1z';
+    for (var r = 0; r < size; r++) {
+      for (var c = 0; c < size; c++) {
+        if (matrix.data[r * size + c]) {
+          pathData += 'M' + (c + margin) + ' ' + (r + margin) + 'h1v1h-1z';
         }
       }
     }
@@ -1238,25 +1227,69 @@
     if (!keyStr) {
       tierPill.textContent = 'No Key Loaded';
       tierPill.style.color = '#94A3B8';
+      keyStatusBox.textContent = 'Explicit onboarding: click "Start Free Trial (10/day)" to mint a self-service key, or enter your Builder ($5.00 USD/mo, 500 handovers/mo) key.';
       return;
     }
-    if (keyStr.startsWith('bb_live_')) {
+    if (!quotaData || typeof quotaData !== 'object') {
+      tierPill.textContent = 'Unverified Key — Check Quota';
+      tierPill.style.color = '#FBBF24';
+      keyStatusBox.textContent = 'Unverified key loaded (' + keyStr.slice(0, Math.min(14, keyStr.length)) + '...). Click "Check Quota Status" to verify.';
+      return;
+    }
+    if (quotaData.invalid === true || quotaData.valid !== true) {
+      tierPill.textContent = 'Invalid Key';
+      tierPill.style.color = '#F87171';
+      keyStatusBox.textContent = quotaData.error || 'Key verification failed against BitBop API.';
+      return;
+    }
+    if (quotaData.tier === 'live' || quotaData.tier === 'builder') {
       tierPill.textContent = 'Builder ($5.00 USD/mo)';
       tierPill.style.color = '#FFD600';
-    } else if (keyStr.startsWith('bb_free_')) {
+      var liveRem = quotaData.remaining !== null && quotaData.remaining !== undefined
+        ? Math.floor(Number(quotaData.remaining) / 100) + ' handovers (' + quotaData.remaining + ' credits) remaining'
+        : 'Active';
+      keyStatusBox.textContent = 'Verified Tier: Builder · ' + liveRem;
+    } else if (quotaData.tier === 'free' || quotaData.tier === 'free_trial') {
       tierPill.textContent = 'Free Trial (10/day)';
       tierPill.style.color = '#34D399';
+      var freeRem = quotaData.remaining !== null && quotaData.remaining !== undefined
+        ? Math.floor(Number(quotaData.remaining) / 50) + ' handovers (' + quotaData.remaining + ' credits) remaining today'
+        : 'Active';
+      keyStatusBox.textContent = 'Verified Tier: Free Trial · ' + freeRem;
     } else {
-      tierPill.textContent = 'Active Key';
+      tierPill.textContent = 'Verified Key (' + String(quotaData.tier || 'active') + ')';
       tierPill.style.color = '#34D399';
+      keyStatusBox.textContent = 'Verified Tier: ' + String(quotaData.tier || 'active');
     }
-    if (quotaData && typeof quotaData === 'object') {
-      var rem = quotaData.remaining_handovers !== undefined
-        ? quotaData.remaining_handovers + ' handovers remaining'
-        : (quotaData.remaining !== undefined ? quotaData.remaining + ' credits remaining' : 'Active');
-      keyStatusBox.textContent = 'Tier: ' + (quotaData.tier || tierPill.textContent) + ' · ' + rem;
-    } else {
-      keyStatusBox.textContent = 'Loaded key: ' + keyStr.slice(0, 14) + '...';
+  }
+
+  async function refreshKeyStatus(keyStr, silent) {
+    if (!keyStr) {
+      syncKeyBadge('', null);
+      return null;
+    }
+    try {
+      var r = await fetch('/api/key-status', {
+        method: 'GET',
+        headers: { Authorization: 'Bearer ' + keyStr }
+      });
+      var d = await r.json();
+      if (getActiveApiKey() !== keyStr) return null;
+      if (!r.ok || !d || d.valid !== true) {
+        var errMsg = (d && d.error) || ('Status check failed (' + r.status + ')');
+        syncKeyBadge(keyStr, { invalid: true, error: errMsg });
+        if (!silent) showMessage('Key Status Error', errMsg, 'err');
+        return null;
+      }
+      syncKeyBadge(keyStr, d);
+      if (!silent) showMessage('BitBop Key Status Active', JSON.stringify(d), 'ok');
+      return d;
+    } catch (e) {
+      if (getActiveApiKey() === keyStr) {
+        syncKeyBadge(keyStr, { invalid: true, error: e.message || 'Key check failed' });
+      }
+      if (!silent) showMessage('Key Status Error', e.message || 'Key check failed', 'err');
+      return null;
     }
   }
 
@@ -1265,6 +1298,9 @@
     if (initialSavedKey && apiKeyInput) {
       apiKeyInput.value = initialSavedKey;
       syncKeyBadge(initialSavedKey, null);
+      if (!escrowId) {
+        refreshKeyStatus(initialSavedKey.trim(), true);
+      }
     }
   } catch (_) {}
 
@@ -1316,8 +1352,9 @@
         if (!mintedKey) throw new Error('Empty key returned');
         apiKeyInput.value = mintedKey;
         try { localStorage.setItem('bitbop_api_key', mintedKey); } catch (_) {}
-        syncKeyBadge(mintedKey, { tier: 'free_trial', remaining_handovers: 10 });
-        showMessage('Free Trial Key Minted (10 handovers/UTC day)', 'Your self-service bb_free_ key is active in this browser.', 'ok');
+        syncKeyBadge(mintedKey, null);
+        await refreshKeyStatus(mintedKey, true);
+        showMessage('Free Trial Key Minted (10 handovers/UTC day)', 'Your self-service bb_free_ key is active and verified in this browser.', 'ok');
       } catch (e) {
         showMessage('Free Trial Mint Error', e.message, 'err');
       } finally {
@@ -1337,16 +1374,7 @@
       }
       checkKeyBtn.disabled = true;
       try {
-        var r = await fetch('/api/key-status', {
-          method: 'GET',
-          headers: { Authorization: 'Bearer ' + k }
-        });
-        var d = await r.json();
-        if (!r.ok) throw new Error(d.error || 'Status check failed (' + r.status + ')');
-        syncKeyBadge(k, d);
-        showMessage('BitBop Key Status Active', JSON.stringify(d), 'ok');
-      } catch (e) {
-        showMessage('Key Status Error', e.message, 'err');
+        await refreshKeyStatus(k, false);
       } finally {
         checkKeyBtn.disabled = false;
       }
@@ -1362,7 +1390,7 @@
     });
   }
 
-  // Tagged Sample Demo Walkthrough (T16: excluded from paid handover metrics via is_sample: true)
+  // Tagged Live Sample Demo Walkthrough (T16: excluded from paid handover metrics via is_sample: true)
   var sampleDemoBtn = document.getElementById('sample-demo-btn');
   if (sampleDemoBtn) {
     sampleDemoBtn.addEventListener('click', async function() {
@@ -1372,7 +1400,7 @@
         secretInput.value = '[SAMPLE DEMO] BitBop-Quantum-Vault-2026';
       }
       if (!pinInput.value || pinInput.value.trim().length < 4) {
-        pinInput.value = 'demo-pin-2026';
+        pinInput.value = '246810';
       }
       await executeSenderSeal(true);
     });
@@ -1485,7 +1513,15 @@
       btn.textContent = 'Seal & Create Share Link';
 
       if (!r.ok) {
-        showMessage(d.error || 'Failed to seal secret', '', 'err');
+        if (isSampleDemo && r.status === 401) {
+          showMessage(
+            'Live Sample Demo requires an active BitBop API key.',
+            'Click "Start Free Trial (10/day)" above to mint a free key first, then run the sample demo again.',
+            'err'
+          );
+        } else {
+          showMessage(d.error || 'Failed to seal secret', '', 'err');
+        }
         return;
       }
 
@@ -1507,7 +1543,8 @@
         fullClaimUrl +
         (delaySeconds > 0 && d.unlock_at ? ' | Unlocks: ' + d.unlock_at : '') +
         ' | Share PIN separately';
-      var smsLink = 'sms:?body=' + encodeURIComponent(smsBody);
+      var isIos = typeof navigator !== 'undefined' && /iPad|iPhone|iPod/i.test(navigator.userAgent || '');
+      var smsLink = (isIos ? 'sms:?&body=' : 'sms:?body=') + encodeURIComponent(smsBody);
 
       uatRecorder.record({
         type: 'state',
@@ -1859,7 +1896,7 @@
         document.getElementById('reveal-btn').disabled = true;
         return;
       }
-      if (r.status === 410 || d.status === 'expired' || d.state === 'expired') {
+      if (r.status === 410 || (d && d.status === 'expired')) {
         try { window.sessionStorage.removeItem(storageKey); } catch (_) {}
         activeClaimSession = null;
         activeLinkKeyB64u = null;
@@ -1869,10 +1906,7 @@
       }
       if (
         r.status === 409 ||
-        d.status === 'claimed' ||
-        d.status === 'revealed_and_burned' ||
-        d.state === 'burned' ||
-        d.burned === true
+        (d && (d.status === 'claimed' || d.status === 'revealed_and_burned'))
       ) {
         burned = true;
         try { window.sessionStorage.removeItem(storageKey); } catch (_) {}
@@ -1883,16 +1917,16 @@
         return;
       }
 
-      if (d.escrow_profile && d.escrow_profile !== 'secretsender-v2') {
+      if (!d || d.escrow_profile !== 'secretsender-v2') {
         try { window.sessionStorage.removeItem(storageKey); } catch (_) {}
         activeClaimSession = null;
         activeLinkKeyB64u = null;
         linkKeyInvalidOrMissing = true;
         document.getElementById('reveal-btn').disabled = true;
-        showMessage('Invalid escrow profile for SecretSender', 'Expected secretsender-v2 profile, got ' + d.escrow_profile, 'err');
+        showMessage('Invalid escrow profile for SecretSender', 'Expected secretsender-v2 profile, got ' + String((d && d.escrow_profile) || 'unknown'), 'err');
         return;
       }
-      if (d.requires_unlock_key === false) {
+      if (d.requires_unlock_key !== true) {
         try { window.sessionStorage.removeItem(storageKey); } catch (_) {}
         activeClaimSession = null;
         activeLinkKeyB64u = null;
@@ -1902,14 +1936,23 @@
         return;
       }
 
-      if (
-        r.status === 425 ||
-        d.status === 'time_locked' ||
-        d.state === 'embargoed' ||
-        (d.unlock_at && Date.parse(d.unlock_at) > Date.now())
-      ) {
+      if (r.status === 425 || d.status === 'time_locked') {
         startTimelockCountdown(d.unlock_at);
+        return;
       }
+      if (r.status === 200 && d.status === 'available') {
+        if (d.unlock_at && Date.parse(d.unlock_at) > Date.now()) {
+          startTimelockCountdown(d.unlock_at);
+        }
+        return;
+      }
+
+      document.getElementById('reveal-btn').disabled = true;
+      showMessage(
+        'Unable to verify escrow status',
+        (d && d.error) || ('Unexpected escrow status: ' + String((d && d.status) || r.status)),
+        'err'
+      );
     } catch (_) {
     } finally {
       releaseHold();
@@ -2021,21 +2064,34 @@
       revealConsumedUpstream = true;
 
       var profile = d.escrow_profile || (d.evidence_receipt && d.evidence_receipt.escrow_profile);
-      if (profile && profile !== 'secretsender-v2') {
-        throw new Error('Invalid escrow profile for SecretSender (' + profile + ')');
+      if (profile !== 'secretsender-v2') {
+        throw new Error('Invalid escrow profile for SecretSender (' + String(profile || 'missing') + ')');
       }
 
-      // Check envelope_commitment_sha256 binding
+      // Check strict BitBop v2 envelope_commitment_sha256 binding
       var se = d.sealed_envelope;
       var evReceipt = d.evidence_receipt || d;
-      if (se && evReceipt && evReceipt.envelope_commitment_sha256) {
-        var envCommitInput = (se.cipher || 'AES-256-GCM') + ':' + (se.kdf || 'SHA-256(entropy_hex_utf8)') + ':' + se.iv_hex + ':' + se.ciphertext_b64;
-        var computedEnvCommit1 = await sha256Hex(envCommitInput);
-        var computedEnvCommit2 = await sha256Hex(String(se.ciphertext_b64 || ''));
-        var actualEnvCommit = String(evReceipt.envelope_commitment_sha256).replace(/^sha256:/i, '').toLowerCase();
-        if (computedEnvCommit1 !== actualEnvCommit && computedEnvCommit2 !== actualEnvCommit) {
-          throw new Error('Envelope commitment SHA-256 mismatch (tampered sealed_envelope)');
-        }
+      var declaredEnvCommit = d.envelope_commitment_sha256 || (evReceipt && evReceipt.envelope_commitment_sha256);
+      if (
+        !se ||
+        typeof se.cipher !== 'string' ||
+        !se.cipher ||
+        typeof se.kdf !== 'string' ||
+        !se.kdf ||
+        typeof se.iv_hex !== 'string' ||
+        !se.iv_hex ||
+        typeof se.ciphertext_b64 !== 'string' ||
+        !se.ciphertext_b64 ||
+        typeof declaredEnvCommit !== 'string' ||
+        !declaredEnvCommit.trim()
+      ) {
+        throw new Error('Incomplete sealed_envelope or missing envelope_commitment_sha256 in BitBop reveal');
+      }
+      var envCommitInput = se.cipher + ':' + se.kdf + ':' + se.iv_hex + ':' + se.ciphertext_b64;
+      var computedEnvCommit = await sha256Hex(envCommitInput);
+      var actualEnvCommit = String(declaredEnvCommit).replace(/^sha256:/i, '').trim().toLowerCase();
+      if (computedEnvCommit !== actualEnvCommit) {
+        throw new Error('Envelope commitment SHA-256 mismatch (tampered sealed_envelope)');
       }
 
       // Pinned local ML-DSA-44 verification + remote /verify check (both required)

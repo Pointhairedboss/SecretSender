@@ -1,31 +1,35 @@
 {
   "persona": "happy-path",
-  "completedAt": "2026-10-22T02:21:47.177Z",
-  "stepsExecuted": 6,
+  "executionMode": "deterministic-fallback",
+  "modelDriven": false,
+  "llmEndpoint": null,
+  "completedAt": "2026-11-01T14:19:16.983Z",
+  "stepsExecuted": 8,
   "deadClicks": [],
   "viewportOverflowSteps": [],
   "steps": [
     {
       "step": 1,
       "decision": {
-        "thought": "Enter secure password into secret input field",
+        "thought": "Load BitBop API key into #api-key-input",
         "action": "type",
-        "selector": "#secret",
-        "text": "HappyPathQuantumSecret99",
-        "expectedOutcome": "Secret input populated"
+        "selector": "#api-key-input",
+        "text": "[REDACTED]",
+        "expectedOutcome": "Sender API key loaded"
       },
       "actionResult": "ok",
       "deadClickWarning": false,
       "viewportAudit": {
-        "viewportWidth": 320,
-        "viewportHeight": 584,
-        "scrollWidth": 320,
+        "viewportWidth": 412,
+        "viewportHeight": 915,
+        "scrollWidth": 412,
         "horizontalOverflowPx": 0,
         "clippedElements": []
       },
       "stateBefore": {
         "view": "admin",
         "escrowId": null,
+        "hasLinkKey": true,
         "timelockActive": false,
         "remainingSeconds": null,
         "revealed": false,
@@ -36,6 +40,7 @@
       "stateAfter": {
         "view": "admin",
         "escrowId": null,
+        "hasLinkKey": true,
         "timelockActive": false,
         "remainingSeconds": null,
         "revealed": false,
@@ -45,13 +50,14 @@
       },
       "newEvents": [
         {
-          "t": 1792635704039,
+          "t": 1793542754130,
           "type": "action",
           "name": "input",
-          "target": "#secret",
+          "target": "#api-key-input",
           "payload": {
             "type": "text",
-            "valueLength": 24
+            "value": "[REDACTED]",
+            "valueLength": 114
           }
         }
       ],
@@ -60,23 +66,25 @@
     {
       "step": 2,
       "decision": {
-        "thought": "Click Seal & Create Share Link button",
-        "action": "click",
-        "selector": "#seal-btn",
-        "expectedOutcome": "Secret sealed and confirmation card rendered"
+        "thought": "Enter secure password into #secret field",
+        "action": "type",
+        "selector": "#secret",
+        "text": "[REDACTED]",
+        "expectedOutcome": "Secret input populated"
       },
       "actionResult": "ok",
       "deadClickWarning": false,
       "viewportAudit": {
-        "viewportWidth": 320,
-        "viewportHeight": 584,
-        "scrollWidth": 320,
+        "viewportWidth": 412,
+        "viewportHeight": 915,
+        "scrollWidth": 412,
         "horizontalOverflowPx": 0,
         "clippedElements": []
       },
       "stateBefore": {
         "view": "admin",
         "escrowId": null,
+        "hasLinkKey": true,
         "timelockActive": false,
         "remainingSeconds": null,
         "revealed": false,
@@ -85,8 +93,9 @@
         "secretPlaintext": null
       },
       "stateAfter": {
-        "view": "claim",
-        "escrowId": "e64064d3-258d-4a56-bc29-280072ee4d64",
+        "view": "admin",
+        "escrowId": null,
+        "hasLinkKey": true,
         "timelockActive": false,
         "remainingSeconds": null,
         "revealed": false,
@@ -96,7 +105,113 @@
       },
       "newEvents": [
         {
-          "t": 1792635704771,
+          "t": 1793542754430,
+          "type": "action",
+          "name": "input",
+          "target": "#secret",
+          "payload": {
+            "type": "text",
+            "value": "[REDACTED]",
+            "valueLength": 24
+          }
+        }
+      ],
+      "screenshot": "logs/uat/screenshots/happy-path/step-02.png"
+    },
+    {
+      "step": 3,
+      "decision": {
+        "thought": "Click Generate 8-Char PIN button to populate mandatory PIN",
+        "action": "click",
+        "selector": "#gen-pin-btn",
+        "expectedOutcome": "8-char hex PIN generated"
+      },
+      "actionResult": "ok",
+      "deadClickWarning": false,
+      "viewportAudit": {
+        "viewportWidth": 412,
+        "viewportHeight": 915,
+        "scrollWidth": 412,
+        "horizontalOverflowPx": 0,
+        "clippedElements": []
+      },
+      "stateBefore": {
+        "view": "admin",
+        "escrowId": null,
+        "hasLinkKey": true,
+        "timelockActive": false,
+        "remainingSeconds": null,
+        "revealed": false,
+        "burned": false,
+        "error": null,
+        "secretPlaintext": null
+      },
+      "stateAfter": {
+        "view": "admin",
+        "escrowId": null,
+        "hasLinkKey": true,
+        "timelockActive": false,
+        "remainingSeconds": null,
+        "revealed": false,
+        "burned": false,
+        "error": null,
+        "secretPlaintext": null
+      },
+      "newEvents": [
+        {
+          "t": 1793542754772,
+          "type": "action",
+          "name": "click",
+          "target": "#gen-pin-btn",
+          "payload": {
+            "text": "Generate 8-Char PIN"
+          }
+        }
+      ],
+      "screenshot": "logs/uat/screenshots/happy-path/step-03.png"
+    },
+    {
+      "step": 4,
+      "decision": {
+        "thought": "Click Seal & Create Share Link button to seal Client Envelope v2",
+        "action": "click",
+        "selector": "#seal-btn",
+        "expectedOutcome": "Secret sealed and claim URL with #link_key rendered"
+      },
+      "actionResult": "ok",
+      "deadClickWarning": false,
+      "viewportAudit": {
+        "viewportWidth": 412,
+        "viewportHeight": 915,
+        "scrollWidth": 412,
+        "horizontalOverflowPx": 0,
+        "clippedElements": []
+      },
+      "stateBefore": {
+        "view": "admin",
+        "escrowId": null,
+        "hasLinkKey": true,
+        "timelockActive": false,
+        "remainingSeconds": null,
+        "revealed": false,
+        "burned": false,
+        "error": null,
+        "secretPlaintext": null
+      },
+      "stateAfter": {
+        "view": "admin",
+        "escrowId": "3b272578-af44-4d7a-86b3-76ce754bf916",
+        "hasLinkKey": true,
+        "timelockActive": false,
+        "remainingSeconds": null,
+        "revealed": false,
+        "burned": false,
+        "error": null,
+        "secretPlaintext": null
+      },
+      "newEvents": [
+        {
+          "t": 1793542755104,
           "type": "action",
           "name": "click",
           "target": "#seal-btn",
@@ -105,61 +220,63 @@
           }
         },
         {
-          "t": 1792635704771,
+          "t": 1793542755104,
           "type": "hold",
           "id": "seal",
           "on": true,
-          "why": "Admin sealing secret via BitBop"
+          "why": "Admin sealing Client Envelope v2 via BitBop"
         },
         {
-          "t": 1792635705003,
+          "t": 1793542755159,
           "type": "network",
           "method": "POST",
           "url": "/api/share",
           "status": 200,
           "ok": true,
-          "ms": 232
+          "ms": 55
         },
         {
-          "t": 1792635705004,
+          "t": 1793542755166,
           "type": "state",
           "label": "secret_sealed",
           "summary": {
-            "escrowId": "e64064d3-258d-4a56-bc29-280072ee4d64",
-            "unlockKey": "30a2a4d5"
+            "escrowId": "3b272578-af44-4d7a-86b3-76ce754bf916",
+            "shareId": "d4280718-7ebb-42a4-8117-dac8867e5020",
+            "sample": false
           }
         },
         {
-          "t": 1792635705005,
+          "t": 1793542755171,
           "type": "hold",
           "id": "seal",
           "on": false,
-          "heldMs": 234,
-          "why": "Admin sealing secret via BitBop"
+          "heldMs": 67,
+          "why": "Admin sealing Client Envelope v2 via BitBop"
         }
       ],
-      "screenshot": "logs/uat/screenshots/happy-path/step-02.png"
+      "screenshot": "logs/uat/screenshots/happy-path/step-04.png"
     },
     {
-      "step": 3,
+      "step": 5,
       "decision": {
-        "thought": "Navigate to Claim view using newly minted escrow ID",
+        "thought": "Navigate to Claim URL preserving #link_key fragment",
         "action": "navigate",
-        "url": "http://localhost:5179/?escrow_id=e64064d3-258d-4a56-bc29-280072ee4d64&uat=1",
-        "expectedOutcome": "Claim view loaded on device"
+        "url": "http://localhost:59616/?escrow_id=3b272578-af44-4d7a-86b3-76ce754bf916&uat=1#REDACTED_LINK_KEY",
+        "expectedOutcome": "Claim view loaded with fragment key scrubbed into sessionStorage"
       },
       "actionResult": "ok",
       "deadClickWarning": false,
       "viewportAudit": {
-        "viewportWidth": 320,
-        "viewportHeight": 584,
-        "scrollWidth": 320,
+        "viewportWidth": 412,
+        "viewportHeight": 915,
+        "scrollWidth": 412,
         "horizontalOverflowPx": 0,
         "clippedElements": []
       },
       "stateBefore": {
-        "view": "claim",
-        "escrowId": "e64064d3-258d-4a56-bc29-280072ee4d64",
+        "view": "admin",
+        "escrowId": "3b272578-af44-4d7a-86b3-76ce754bf916",
+        "hasLinkKey": true,
         "timelockActive": false,
         "remainingSeconds": null,
         "revealed": false,
@@ -169,7 +286,8 @@
       },
       "stateAfter": {
         "view": "claim",
-        "escrowId": "e64064d3-258d-4a56-bc29-280072ee4d64",
+        "escrowId": "3b272578-af44-4d7a-86b3-76ce754bf916",
+        "hasLinkKey": true,
         "timelockActive": false,
         "remainingSeconds": null,
         "revealed": false,
@@ -178,29 +296,30 @@
         "secretPlaintext": null
       },
       "newEvents": [],
-      "screenshot": "logs/uat/screenshots/happy-path/step-03.png"
+      "screenshot": "logs/uat/screenshots/happy-path/step-05.png"
     },
     {
-      "step": 4,
+      "step": 6,
       "decision": {
-        "thought": "Enter Unlock Key / PIN into input field",
+        "thought": "Enter out-of-band Unlock Key / PIN into #unlock",
         "action": "type",
         "selector": "#unlock",
-        "text": "30a2a4d5",
-        "expectedOutcome": "Unlock Key field populated"
+        "text": "[REDACTED]",
+        "expectedOutcome": "Unlock Key populated"
       },
       "actionResult": "ok",
       "deadClickWarning": false,
       "viewportAudit": {
-        "viewportWidth": 320,
-        "viewportHeight": 584,
-        "scrollWidth": 320,
+        "viewportWidth": 412,
+        "viewportHeight": 915,
+        "scrollWidth": 412,
         "horizontalOverflowPx": 0,
         "clippedElements": []
       },
       "stateBefore": {
         "view": "claim",
-        "escrowId": "e64064d3-258d-4a56-bc29-280072ee4d64",
+        "escrowId": "3b272578-af44-4d7a-86b3-76ce754bf916",
+        "hasLinkKey": true,
         "timelockActive": false,
         "remainingSeconds": null,
         "revealed": false,
@@ -210,7 +329,8 @@
       },
       "stateAfter": {
         "view": "claim",
-        "escrowId": "e64064d3-258d-4a56-bc29-280072ee4d64",
+        "escrowId": "3b272578-af44-4d7a-86b3-76ce754bf916",
+        "hasLinkKey": true,
         "timelockActive": false,
         "remainingSeconds": null,
         "revealed": false,
@@ -220,22 +340,23 @@
       },
       "newEvents": [
         {
-          "t": 1792635706627,
+          "t": 1793542756121,
           "type": "action",
           "name": "input",
           "target": "#unlock",
           "payload": {
             "type": "text",
+            "value": "[REDACTED]",
             "valueLength": 8
           }
         }
       ],
-      "screenshot": "logs/uat/screenshots/happy-path/step-04.png"
+      "screenshot": "logs/uat/screenshots/happy-path/step-06.png"
     },
     {
-      "step": 5,
+      "step": 7,
       "decision": {
-        "thought": "Click Reveal / Decrypt button to decapsulate ML-KEM-768 and decrypt",
+        "thought": "Click Reveal / Decrypt to decapsulate ML-KEM-768, verify ML-DSA-44, and decrypt Client Envelope v2",
         "action": "click",
         "selector": "#reveal-btn",
         "expectedOutcome": "Plaintext secret rendered in DOM"
@@ -243,15 +364,16 @@
       "actionResult": "ok",
       "deadClickWarning": false,
       "viewportAudit": {
-        "viewportWidth": 320,
-        "viewportHeight": 584,
-        "scrollWidth": 320,
+        "viewportWidth": 412,
+        "viewportHeight": 915,
+        "scrollWidth": 412,
         "horizontalOverflowPx": 0,
         "clippedElements": []
       },
       "stateBefore": {
         "view": "claim",
-        "escrowId": "e64064d3-258d-4a56-bc29-280072ee4d64",
+        "escrowId": "3b272578-af44-4d7a-86b3-76ce754bf916",
+        "hasLinkKey": true,
         "timelockActive": false,
         "remainingSeconds": null,
         "revealed": false,
@@ -261,17 +383,18 @@
       },
       "stateAfter": {
         "view": "claim",
-        "escrowId": "e64064d3-258d-4a56-bc29-280072ee4d64",
+        "escrowId": "3b272578-af44-4d7a-86b3-76ce754bf916",
+        "hasLinkKey": false,
         "timelockActive": false,
         "remainingSeconds": null,
         "revealed": true,
         "burned": true,
         "error": null,
-        "secretPlaintext": "HappyPathQuantumSecret99"
+        "secretPlaintext": "[REDACTED]"
       },
       "newEvents": [
         {
-          "t": 1792635707282,
+          "t": 1793542756471,
           "type": "action",
           "name": "click",
           "target": "#reveal-btn",
@@ -280,149 +403,165 @@
           }
         },
         {
-          "t": 1792635707283,
+          "t": 1793542756472,
           "type": "hold",
           "id": "reveal",
           "on": true,
-          "why": "Direct browser decapsulation & reveal"
+          "why": "Browser ML-KEM-768 + Client Envelope v2 reveal"
         },
         {
-          "t": 1792635707427,
+          "t": 1793542756525,
           "type": "network",
           "method": "POST",
-          "url": "https://api.bitbop.dev/escrow/reveal",
+          "url": "/api/escrow/reveal",
           "status": 200,
           "ok": true,
-          "ms": 130
+          "ms": 53
         },
         {
-          "t": 1792635707438,
+          "t": 1793542756548,
+          "type": "network",
+          "method": "POST",
+          "url": "/api/escrow/verify",
+          "status": 200,
+          "ok": true,
+          "ms": 10
+        },
+        {
+          "t": 1793542756551,
           "type": "state",
           "label": "secret_revealed",
           "summary": {
-            "escrowId": "e64064d3-258d-4a56-bc29-280072ee4d64",
+            "escrowId": "3b272578-af44-4d7a-86b3-76ce754bf916",
             "secretLength": 24
           }
         },
         {
-          "t": 1792635707547,
-          "type": "network",
-          "method": "POST",
-          "url": "https://api.bitbop.dev/verify",
-          "status": 200,
-          "ok": true,
-          "ms": 109
-        },
-        {
-          "t": 1792635707549,
+          "t": 1793542756551,
           "type": "hold",
           "id": "reveal",
           "on": false,
-          "heldMs": 266,
-          "why": "Direct browser decapsulation & reveal"
+          "heldMs": 79,
+          "why": "Browser ML-KEM-768 + Client Envelope v2 reveal"
         }
       ],
-      "screenshot": "logs/uat/screenshots/happy-path/step-05.png"
+      "screenshot": "logs/uat/screenshots/happy-path/step-07.png"
     },
     {
-      "step": 6,
+      "step": 8,
       "decision": {
-        "thought": "Plaintext secret revealed and verified with ML-DSA-44. Workflow complete.",
+        "thought": "Plaintext secret revealed and verified with pinned ML-DSA-44.",
         "action": "done",
-        "expectedOutcome": "Happy path finished successfully"
+        "expectedOutcome": "Happy path finished"
       },
       "actionResult": "ok",
       "deadClickWarning": false,
       "viewportAudit": {
-        "viewportWidth": 320,
-        "viewportHeight": 584,
-        "scrollWidth": 320,
+        "viewportWidth": 412,
+        "viewportHeight": 915,
+        "scrollWidth": 412,
         "horizontalOverflowPx": 0,
         "clippedElements": []
       },
-      "screenshot": "logs/uat/screenshots/happy-path/step-06.png"
+      "screenshot": "logs/uat/screenshots/happy-path/step-08.png"
     }
   ],
   "flightRecorder": {
     "format": "web-uat/1",
-    "savedAt": "2026-10-22T02:21:48.279Z",
-    "url": "http://localhost:5179/?escrow_id=e64064d3-258d-4a56-bc29-280072ee4d64&uat=1",
-    "userAgent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Mobile Safari/537.36",
+    "savedAt": "2026-11-01T14:19:16.982Z",
+    "url": "http://localhost:59616/?escrow_id=3b272578-af44-4d7a-86b3-76ce754bf916&uat=1",
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.0.0 Safari/537.36",
     "viewport": {
-      "width": 320,
-      "height": 584
+      "width": 412,
+      "height": 915
     },
     "state": {
       "view": "claim",
-      "escrowId": "e64064d3-258d-4a56-bc29-280072ee4d64",
+      "escrowId": "3b272578-af44-4d7a-86b3-76ce754bf916",
+      "hasLinkKey": false,
       "timelockActive": false,
       "remainingSeconds": null,
       "revealed": true,
       "burned": true,
       "error": null,
-      "secretPlaintext": "HappyPathQuantumSecret99"
+      "secretPlaintext": "[REDACTED]"
     },
     "summary": {
       "minutes": 0,
       "actions": 3,
       "networkCalls": 3,
       "networkStatuses": {
-        "200": 2,
-        "403": 1
+        "200": 3
       },
       "errors": 0,
       "holds": {
-        "count": 2,
-        "maxMs": 266
+        "count": 3,
+        "maxMs": 79
       }
     },
     "events": [
       {
-        "t": 1792635705772,
+        "t": 1793542755734,
         "type": "action",
         "name": "navigation",
-        "target": "http://localhost:5179/?escrow_id=e64064d3-258d-4a56-bc29-280072ee4d64&uat=1",
+        "target": "http://localhost:59616/?escrow_id=3b272578-af44-4d7a-86b3-76ce754bf916&uat=1#[REDACTED]",
         "payload": {
           "view": "claim",
-          "escrowId": "e64064d3-258d-4a56-bc29-280072ee4d64"
+          "escrowId": "3b272578-af44-4d7a-86b3-76ce754bf916"
         }
       },
       {
-        "t": 1792635705773,
+        "t": 1793542755735,
+        "type": "hold",
+        "id": "session_init",
+        "on": true,
+        "why": "Initializing recipient claim session"
+      },
+      {
+        "t": 1793542755741,
+        "type": "hold",
+        "id": "session_init",
+        "on": false,
+        "heldMs": 6,
+        "why": "Initializing recipient claim session"
+      },
+      {
+        "t": 1793542755741,
         "type": "hold",
         "id": "probe",
         "on": true,
-        "why": "Probing escrow status on load"
+        "why": "Probing non-consuming escrow status on load"
       },
       {
-        "t": 1792635705905,
+        "t": 1793542755760,
         "type": "network",
-        "method": "POST",
-        "url": "https://api.bitbop.dev/escrow/reveal",
-        "status": 403,
-        "ok": false,
-        "ms": 120
+        "method": "GET",
+        "url": "/api/escrow/status?escrow_id=3b272578-af44-4d7a-86b3-76ce754bf916",
+        "status": 200,
+        "ok": true,
+        "ms": 19
       },
       {
-        "t": 1792635705907,
+        "t": 1793542755761,
         "type": "hold",
         "id": "probe",
         "on": false,
-        "heldMs": 134,
-        "why": "Probing escrow status on load"
+        "heldMs": 20,
+        "why": "Probing non-consuming escrow status on load"
       },
       {
-        "t": 1792635706627,
+        "t": 1793542756121,
         "type": "action",
         "name": "input",
         "target": "#unlock",
         "payload": {
           "type": "text",
+          "value": "[REDACTED]",
           "valueLength": 8
         }
       },
       {
-        "t": 1792635707282,
+        "t": 1793542756471,
         "type": "action",
         "name": "click",
         "target": "#reveal-btn",
@@ -431,46 +570,46 @@
         }
       },
       {
-        "t": 1792635707283,
+        "t": 1793542756472,
         "type": "hold",
         "id": "reveal",
         "on": true,
-        "why": "Direct browser decapsulation & reveal"
+        "why": "Browser ML-KEM-768 + Client Envelope v2 reveal"
       },
       {
-        "t": 1792635707427,
+        "t": 1793542756525,
         "type": "network",
         "method": "POST",
-        "url": "https://api.bitbop.dev/escrow/reveal",
+        "url": "/api/escrow/reveal",
         "status": 200,
         "ok": true,
-        "ms": 130
+        "ms": 53
       },
       {
-        "t": 1792635707438,
+        "t": 1793542756548,
+        "type": "network",
+        "method": "POST",
+        "url": "/api/escrow/verify",
+        "status": 200,
+        "ok": true,
+        "ms": 10
+      },
+      {
+        "t": 1793542756551,
         "type": "state",
         "label": "secret_revealed",
         "summary": {
-          "escrowId": "e64064d3-258d-4a56-bc29-280072ee4d64",
+          "escrowId": "3b272578-af44-4d7a-86b3-76ce754bf916",
           "secretLength": 24
         }
       },
       {
-        "t": 1792635707547,
-        "type": "network",
-        "method": "POST",
-        "url": "https://api.bitbop.dev/verify",
-        "status": 200,
-        "ok": true,
-        "ms": 109
-      },
-      {
-        "t": 1792635707549,
+        "t": 1793542756551,
         "type": "hold",
         "id": "reveal",
         "on": false,
-        "heldMs": 266,
-        "why": "Direct browser decapsulation & reveal"
+        "heldMs": 79,
+        "why": "Browser ML-KEM-768 + Client Envelope v2 reveal"
       }
     ]
   }

@@ -1,8 +1,9 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { chromium } from 'playwright';
-import { setupTestEnvironment } from './harness.mjs';
+import jsQR from 'jsqr';
+import { PNG } from 'pngjs';
+import { setupTestEnvironment, launchTestBrowser } from './harness.mjs';
 
 describe('Tier 4: Real-World Application Scenarios (Client Envelope v2 & Browser E2E)', () => {
   let env;
@@ -102,7 +103,7 @@ describe('Tier 4: Real-World Application Scenarios (Client Envelope v2 & Browser
   // Scenario 2: Multi-Recipient Adversary Attack & Wrong Link Key Simulation
   // =========================================================================
   describe('Scenario 2: Multi-Recipient Adversary Attack Simulation', () => {
-    it('S2: Adversary brute-force PINs fail (403); wrong link_key fails AES-GCM auth; legitimate recipient succeeds; replay fails (409)', async () => {
+    it('S2: Adversary brute-force PINs fail (403 -> 429 backoff); wrong link_key fails AES-GCM auth; legitimate recipient succeeds; replay fails (409)', async () => {
       const vaultSecret = 'PRODUCTION_API_KEY_SECRET_777';
       const { body, linkKeyB64u } = await env.buildShareRequest(vaultSecret, {
         unlockKey: 'vault-key-777',
@@ -118,10 +119,14 @@ describe('Tier 4: Real-World Application Scenarios (Client Envelope v2 & Browser
       const adversaryKem = await env.generateKeyPair();
       const candidatePins = ['0000', '1234', 'password', 'admin', 'test'];
 
-      for (const pin of candidatePins) {
+      for (let idx = 0; idx < candidatePins.length; idx++) {
+        const pin = candidatePins[idx];
         const advRes = await env.fetchApp('/api/escrow/reveal', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'CF-Connecting-IP': '198.51.100.66',
+          },
           body: JSON.stringify({
             escrow_id: escrowId,
             claim_id: crypto.randomUUID(),
@@ -129,14 +134,22 @@ describe('Tier 4: Real-World Application Scenarios (Client Envelope v2 & Browser
             kyber_public_key: adversaryKem.publicKeyHex,
           }),
         });
-        assert.equal(advRes.status, 403, `Adversary attempt with pin '${pin}' must be 403`);
+        const expectedStatus = idx < 4 ? 403 : 429;
+        assert.equal(
+          advRes.status,
+          expectedStatus,
+          `Adversary attempt #${idx + 1} with pin '${pin}' must return ${expectedStatus}`,
+        );
       }
 
-      // Legitimate recipient arrives and inputs authentic PIN
+      // Legitimate recipient on their own IP arrives and inputs authentic PIN
       const legitKem = await env.generateKeyPair();
       const legitRes = await env.fetchApp('/api/escrow/reveal', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'CF-Connecting-IP': '203.0.113.42',
+        },
         body: JSON.stringify({
           escrow_id: escrowId,
           claim_id: crypto.randomUUID(),
@@ -234,22 +247,28 @@ describe('Tier 4: Real-World Application Scenarios (Client Envelope v2 & Browser
   });
 
   // =========================================================================
-  // Scenario 4: Headless Chromium Browser E2E Verification
+  // Scenario 4: Headless Chromium Browser E2E Verification & QR Pixel Decode
   // =========================================================================
   describe('Scenario 4: Headless Chromium Browser E2E Verification', () => {
-    it('S4: Browser seals via Sample Demo, strips #link_key from address bar, verifies ML-DSA-44, decrypts, and redacts UAT telemetry', async () => {
-      let browser;
+    it('S4: Browser enforces honest key badge verification, seals via Live Sample Demo, strips #link_key, verifies ML-DSA-44, and redacts UAT telemetry', async () => {
+      const browser = await launchTestBrowser();
       try {
-        browser = await chromium.launch({ headless: true });
-      } catch {
-        browser = await chromium.launch({ headless: true, channel: 'chrome' });
-      }
-      try {
-        const context = await browser.newContext({ viewport: { width: 412, height: 915 } });
+        const context = await env.createBrowserContext(browser, {
+          viewport: { width: 412, height: 915 },
+        });
         const page = await context.newPage();
 
-        // 1. Open sender view and run Sample Demo
+        // 1. Open sender view, verify unverified key never spoofs Builder badge, then clear and run Live Sample Demo
         await page.goto(`${env.appUrl}/?uat=1`, { waitUntil: 'domcontentloaded' });
+        await page.fill('#api-key-input', 'bb_live_unverified_fake_key');
+        const unverifiedBadge = await page.textContent('#membership-tier-pill');
+        assert.match(
+          unverifiedBadge || '',
+          /Unverified Key/i,
+          'Unverified bb_live_ prefix must never claim Builder tier before /api/key-status check',
+        );
+        await page.fill('#api-key-input', '');
+
         await page.click('#sample-demo-btn');
         await page.waitForFunction(
           () => typeof window.__uatState === 'function' && Boolean(window.__uatState().escrowId),
@@ -268,7 +287,7 @@ describe('Tier 4: Real-World Application Scenarios (Client Envelope v2 & Browser
 
         assert.ok(senderOut.claimUrl.includes('#'), 'Claim URL must contain #link_key fragment');
         assert.ok(senderOut.hasQrSvg, 'Sender card must render local SVG QR code');
-        assert.ok(senderOut.sw <= senderOut.vw + 1, 'Zero horizontal overflow on 412px mobile viewport');
+        assert.ok(senderOut.sw <= senderOut.vw, 'Zero horizontal overflow on 412px mobile viewport');
         const linkKeyFragment = senderOut.claimUrl.split('#')[1];
         assert.equal(linkKeyFragment.length, 43, 'Link key fragment must be 43 Base64URL chars');
         assert.ok(!senderOut.uatLogStr.includes(linkKeyFragment), 'UAT log must never contain linkKeyFragment');
@@ -285,7 +304,6 @@ describe('Tier 4: Real-World Application Scenarios (Client Envelope v2 & Browser
 
         // 3. Navigate to valid fullClaimUrl and complete recipient reveal
         const u = new URL(senderOut.claimUrl);
-        u.host = `127.0.0.1:${env.appPort}`;
         u.searchParams.set('uat', '1');
         await page.goto(u.toString(), { waitUntil: 'domcontentloaded' });
 
@@ -309,6 +327,77 @@ describe('Tier 4: Real-World Application Scenarios (Client Envelope v2 & Browser
         assert.equal(recipientOut.ctaVisible, true, 'Post-reveal CTA must be visible after successful reveal');
         assert.ok(!recipientOut.uatLogStr.includes(recipientOut.decrypted), 'UAT log must redact decrypted secret');
         assert.ok(!recipientOut.uatLogStr.includes(senderOut.pinShown), 'UAT log must redact PIN');
+      } finally {
+        await browser.close();
+      }
+    });
+
+    it('S5: Real ISO/IEC 18004 QR PNG pixel scan (pngjs + jsqr) decodes exact #link_key URL and claims in fresh recipient context', async () => {
+      const browser = await launchTestBrowser();
+      try {
+        const senderCtx = await env.createBrowserContext(browser, {
+          viewport: { width: 412, height: 915 },
+        });
+        const senderPage = await senderCtx.newPage();
+
+        const targetSecret = '🔐 QR-Scanned-Post-Quantum-Secret-2026-Ω';
+        const targetPin = '847291';
+
+        await senderPage.goto(`${env.appUrl}/`, { waitUntil: 'domcontentloaded' });
+        await senderPage.click('#mint-free-key-btn');
+        await senderPage.waitForFunction(
+          () => {
+            const pill = document.getElementById('membership-tier-pill');
+            return pill && /Free Trial \(10\/day\)/.test(pill.textContent || '');
+          },
+          undefined,
+          { timeout: 15000 },
+        );
+
+        await senderPage.fill('#secret', targetSecret);
+        await senderPage.fill('#pin', targetPin);
+        await senderPage.click('#seal-btn');
+        await senderPage.waitForSelector('#qr-container svg', { timeout: 15000 });
+
+        const { fullClaimUrl, sw, vw } = await senderPage.evaluate(() => ({
+          fullClaimUrl: document.getElementById('share-url-box')?.textContent?.trim() || '',
+          sw: document.documentElement.scrollWidth,
+          vw: window.innerWidth,
+        }));
+        assert.ok(sw <= vw, `Expected zero horizontal overflow on 412px S21 viewport (sw=${sw}, vw=${vw})`);
+        assert.ok(fullClaimUrl.includes('#'), 'Share URL must include #link_key fragment');
+
+        // Screenshot the rendered QR code element as raw PNG bytes and decode with real jsQR
+        const pngBuffer = await senderPage.locator('#qr-container').screenshot({ type: 'png' });
+        const png = PNG.sync.read(pngBuffer);
+        const decoded = jsQR(new Uint8ClampedArray(png.data), png.width, png.height);
+
+        assert.notEqual(decoded, null, 'Rendered SVG QR code pixels MUST be scannable by jsQR');
+        assert.equal(
+          decoded.data,
+          fullClaimUrl,
+          'Decoded QR payload MUST match fullClaimUrl (including #linkKeyB64u) character-for-character',
+        );
+
+        // Open a completely separate recipient browser context and navigate directly to decoded.data
+        const recipientCtx = await env.createBrowserContext(browser, {
+          viewport: { width: 412, height: 915 },
+        });
+        const recipientPage = await recipientCtx.newPage();
+        await recipientPage.goto(decoded.data, { waitUntil: 'domcontentloaded' });
+
+        const recipientHash = await recipientPage.evaluate(() => window.location.hash);
+        assert.equal(recipientHash, '', 'Recipient address bar must strip #link_key immediately on load');
+
+        await recipientPage.fill('#unlock', targetPin);
+        await recipientPage.click('#reveal-btn');
+        await recipientPage.waitForSelector('#pw-display', { timeout: 15000 });
+
+        const recovered = await recipientPage.textContent('#pw-display');
+        assert.equal(recovered, targetSecret, 'Recipient scanning QR code must recover exact UTF-8 secret');
+
+        await recipientCtx.close();
+        await senderCtx.close();
       } finally {
         await browser.close();
       }

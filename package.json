@@ -13,8 +13,7 @@
     "uat:deterministic": "node scripts/run_s21_deterministic_uat.mjs",
     "uat:model": "node scripts/run_model_uat.mjs",
     "uat:external": "node scripts/run_external_s21_reflector_uat.mjs",
-    "uat": "node scripts/run_s21_deterministic_uat.mjs && node scripts/run_model_uat.mjs",
-    "gcp:terminal": "node scripts/open_gcp_hermes_terminal.mjs"
+    "uat": "node scripts/run_s21_deterministic_uat.mjs && node scripts/run_model_uat.mjs"
   },
   "dependencies": {
     "@noble/post-quantum": "^0.6.1",
@@ -25,6 +24,10 @@
   },
   "license": "MIT",
   "devDependencies": {
-    "playwright": "^1.64.1"
+    "esbuild": "^0.28.2",
+    "jsqr": "^1.4.0",
+    "playwright": "^1.64.1",
+    "pngjs": "^7.0.0",
+    "qrcode": "^1.5.4"
   }
 }
