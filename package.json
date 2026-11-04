@@ -6,6 +6,7 @@
   "main": "worker/index.mjs",
   "scripts": {
     "start": "node scripts/build_cloudflare.mjs && npx wrangler dev --port 5179",
+    "build": "node scripts/build_cloudflare.mjs",
     "build:cf": "node scripts/build_cloudflare.mjs",
     "preview:cf": "node scripts/build_cloudflare.mjs && npx wrangler dev",
     "deploy": "node scripts/build_cloudflare.mjs && npx wrangler deploy",

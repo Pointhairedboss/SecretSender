@@ -1,21 +1,24 @@
 # SecretSender — Zero-Knowledge Post-Quantum One-Time Secret Handover
 
-**Production URL:** `https://secret.bitbop.io`  
+**Production URL:** `https://secrets.bitbop.dev` (`secretsender-edge` Cloudflare Worker)  
 **Upstream Hardware Entropy & Escrow Engine:** `https://api.bitbop.dev` (`bitbop-api` Cloudflare Worker Service Binding)
 
-SecretSender is a single-runtime **Cloudflare Edge Worker + Static Assets** application (`worker/index.mjs` + `wrangler.jsonc`) for one-time password and credential sharing with future reveal embargoes, cross-platform SMS handoff, local ISO/IEC 18004 QR scanning, and browser-side post-quantum cryptography powered by BitBop Hardware Quantum Escrow.
+SecretSender is a single-runtime **Cloudflare Edge Worker + Static Assets** application (`worker/index.mjs` + `wrangler.jsonc`, built via `scripts/build_cloudflare.mjs`) for one-time password and credential sharing with future reveal embargoes, cross-platform SMS handoff, local ISO/IEC 18004 QR scanning, and browser-side post-quantum cryptography powered by BitBop Hardware Quantum Escrow.
 
 ---
 
-## 1. Architecture (Single-Runtime Cloudflare Edge)
+## 1. Architecture & Sender Access Model (Single-Runtime Cloudflare Edge)
 
-- **Edge Worker Entrypoint (`worker/index.mjs`):** Configured in `wrangler.jsonc` with `assets.directory = "./public"` and `assets.run_worker_first = true` so strict security headers (`Content-Security-Policy`, `Strict-Transport-Security`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`), path-traversal defenses, and `/api/*` routes execute at the Cloudflare edge before static asset serving.
-- **Zero-Hop Upstream Binding (`BITBOP_API`):** Communicates directly with the `bitbop-api` Worker via Cloudflare Service Binding (`wrangler.jsonc`), eliminating public-internet round-trips between `SecretSender` and `BitBopCoordinator`.
-- **Self-Contained Browser Bundle (`mlkem.browser.js` -> `public/mlkem.browser.js`):** Built deterministically by `scripts/build_cloudflare.mjs` from `scripts/browser_bundle_entry.mjs` using `esbuild`, bundling:
+- **Edge Worker Entrypoint (`worker/index.mjs`, Worker `secretsender-edge`):** Configured in `wrangler.jsonc` (`routes`: `secrets.bitbop.dev`) with `assets.directory = "./public"` and `assets.run_worker_first = true` so strict security headers (`Content-Security-Policy`, `Strict-Transport-Security`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`), path-traversal defenses, and `/api/*` routes execute at the Cloudflare edge before static asset serving.
+- **Zero-Hop Upstream Binding (`BITBOP_API` -> `bitbop-api`):** Communicates directly with the `bitbop-api` Worker via Cloudflare Service Binding (`wrangler.jsonc`), eliminating public-internet round-trips between `SecretSender` and `BitBopCoordinator`.
+- **Self-Contained Browser Bundle (`mlkem.browser.js` -> `public/mlkem.browser.js`):** Built deterministically by `scripts/build_cloudflare.mjs` from `scripts/browser_bundle_entry.mjs` (plus `public/index.html` from `scripts/client_template.mjs`) using `esbuild`, bundling:
   - `mlkem` (`MlKem768` NIST FIPS 203 ML-KEM-768 key encapsulation)
   - `@noble/post-quantum/ml-dsa.js` (`ml_dsa44` NIST FIPS 204 ML-DSA-44 signature verification pinned to `mldsa44-release-2026-01`)
   - `qrcode/lib/core/qrcode.js` (`createQrMatrix` ISO/IEC 18004 scannable QR matrix encoder with zero external network calls)
-- **Single Source of Truth:** Legacy standalone Node servers (`server.mjs`) and external Cloud Run reflector containers (`cloudrun-reflector/`) have been permanently retired.
+- **Zero Shared Demo Keys & Explicit Sender Billing Tiers:** `POST /api/share` strictly requires `Authorization: Bearer <key>` on every request with zero shared or fallback server demo keys:
+  - **Free Trial (`bb_free_...`):** Self-service E2EE key minted on click of `Start Free Trial (10/day)` via `POST /api/keys/free` (`ML-KEM-768` + `AES-256-GCM`); `10` handovers/UTC day (`50` credits/handover out of `500` credits/UTC day).
+  - **Builder (`bb_live_...`):** Paid tier (`$5.00 USD/mo` via `https://www.bitbop.dev/pricing`); `500` handovers/UTC month (`100` credits/handover out of `50,000` credits/UTC month).
+- **Single Source of Truth:** Retired standalone Node servers and external Cloud Run reflector containers are permanently removed in favor of `worker/index.mjs`.
 
 ---
 
@@ -72,15 +75,21 @@ To support external zero-knowledge synthetic diagnostics without Cloud Run or ex
 ### Build Static Assets & Browser Bundle
 ```bash
 npm install
-npm run build:cf
+npm run build
 ```
-Bundles `scripts/browser_bundle_entry.mjs` into `mlkem.browser.js` + `public/mlkem.browser.js` and generates `public/index.html` from `scripts/client_template.mjs`.
+(Alias: `npm run build:cf`) Bundles `scripts/browser_bundle_entry.mjs` into `mlkem.browser.js` + `public/mlkem.browser.js` and generates `public/index.html` from `scripts/client_template.mjs`.
 
 ### Local Edge Preview
 ```bash
 npm start
 ```
 Builds Cloudflare assets and launches `wrangler dev --port 5179`.
+
+### Deploy to Cloudflare (`secretsender-edge` -> `https://secrets.bitbop.dev`)
+```bash
+npm run deploy
+```
+Rebuilds `public/` assets via `scripts/build_cloudflare.mjs` and deploys `worker/index.mjs` via `wrangler deploy`.
 
 ### Full E2E, Adversarial & Cross-Repo Verification (`npm test`)
 ```bash

@@ -1,7 +1,7 @@
 // scripts/client_template.mjs
 // Single-source HTML/CSS/JS client builder for SecretSender (Cloudflare Edge + Static Assets).
 // Implements Client Envelope v2 (32B link_key -> #43-char Base64URL, HKDF-SHA256, AES-256-GCM with AAD),
-// Mandatory 4..64 char PIN, explicit Sender Membership & Access panel, 45s tagged Sample Demo,
+// Mandatory 4..64 char PIN, explicit Sender Membership & Access panel,
 // non-consuming GET /api/escrow/status probe, tab-scoped 5m sessionStorage refresh recovery,
 // pinned ML-DSA-44 receipt verification, local SVG QR generation, and flight-recorder redaction.
 
@@ -636,7 +636,6 @@ export function buildHtml() {
       </div>
       <div class="row" style="margin-top:6px">
         <button type="button" class="btn btn-secondary" id="check-key-btn">Check Quota Status</button>
-        <button type="button" class="btn btn-secondary" id="sample-demo-btn">Run Live Sample Demo</button>
       </div>
       <div class="membership-status" id="key-status-box">Explicit onboarding: click "Start Free Trial (10/day)" to mint a self-service key, or enter your Builder ($5.00 USD/mo, 500 handovers/mo) key.</div>
     </div>
@@ -1398,22 +1397,6 @@ export function buildHtml() {
     });
   }
 
-  // Tagged Live Sample Demo Walkthrough (T16: excluded from paid handover metrics via is_sample: true)
-  var sampleDemoBtn = document.getElementById('sample-demo-btn');
-  if (sampleDemoBtn) {
-    sampleDemoBtn.addEventListener('click', async function() {
-      var secretInput = document.getElementById('secret');
-      var pinInput = document.getElementById('pin');
-      if (!secretInput.value || !secretInput.value.startsWith('[SAMPLE DEMO]')) {
-        secretInput.value = '[SAMPLE DEMO] BitBop-Quantum-Vault-2026';
-      }
-      if (!pinInput.value || pinInput.value.trim().length < 4) {
-        pinInput.value = '246810';
-      }
-      await executeSenderSeal(true);
-    });
-  }
-
   // Preset buttons for Embargo Delay (.preset-btn dedicated exclusively to embargo delay)
   var presetBtns = document.querySelectorAll('.preset-btn');
   for (var i = 0; i < presetBtns.length; i++) {
@@ -1450,7 +1433,7 @@ export function buildHtml() {
   });
 
   // Admin: Seal & Create Share Link (Client Envelope v2)
-  async function executeSenderSeal(isSampleDemo) {
+  async function executeSenderSeal() {
     var secret = document.getElementById('secret').value;
     var rawPin = document.getElementById('pin').value;
     var pin = rawPin ? rawPin.trim() : '';
@@ -1484,7 +1467,7 @@ export function buildHtml() {
       return;
     }
 
-    var ttlSeconds = isSampleDemo ? Math.max(3600, delaySeconds + 3600) : Math.max(selectedTtlSeconds, delaySeconds + 3600);
+    var ttlSeconds = Math.max(selectedTtlSeconds, delaySeconds + 3600);
     if (ttlSeconds > 604800) {
       ttlSeconds = 604800;
     }
@@ -1508,7 +1491,6 @@ export function buildHtml() {
         method: 'POST',
         headers: reqHeaders,
         body: JSON.stringify({
-          is_sample: Boolean(isSampleDemo),
           client_envelope: envResult.clientEnvelope,
           unlockKey: pin,
           unlockAfterSeconds: delaySeconds,
@@ -1521,15 +1503,7 @@ export function buildHtml() {
       btn.textContent = 'Seal & Create Share Link';
 
       if (!r.ok) {
-        if (isSampleDemo && r.status === 401) {
-          showMessage(
-            'Live Sample Demo requires an active BitBop API key.',
-            'Click "Start Free Trial (10/day)" above to mint a free key first, then run the sample demo again.',
-            'err'
-          );
-        } else {
-          showMessage(d.error || 'Failed to seal secret', '', 'err');
-        }
+        showMessage(d.error || 'Failed to seal secret', '', 'err');
         return;
       }
 
@@ -1557,7 +1531,7 @@ export function buildHtml() {
       uatRecorder.record({
         type: 'state',
         label: 'secret_sealed',
-        summary: { escrowId: d.escrow_id, shareId: envResult.shareId, sample: Boolean(isSampleDemo) }
+        summary: { escrowId: d.escrow_id, shareId: envResult.shareId }
       });
 
       var el = document.getElementById('result');
@@ -1569,7 +1543,7 @@ export function buildHtml() {
       h2.className = 'ok';
       h2.style.margin = '0 0 10px';
       h2.style.fontSize = '1.15rem';
-      h2.textContent = isSampleDemo ? '[SAMPLE DEMO] Secret Sealed' : 'Secret Sealed';
+      h2.textContent = 'Secret Sealed';
       el.appendChild(h2);
 
       function addField(labelTxt, valTxt, idAttr) {
@@ -1673,7 +1647,7 @@ export function buildHtml() {
   }
 
   document.getElementById('seal-btn').addEventListener('click', function() {
-    executeSenderSeal(false);
+    executeSenderSeal();
   });
 
   // Outer BitBop ML-KEM-768 + AES-256-GCM Unsealing

@@ -1,87 +1,61 @@
-# Project: SecretSender BitBop Livery Reskin, Physical S21 UAT & Corporate P2P Assessment
+# Project: SecretSender — Zero-Knowledge Post-Quantum Secret Handover (`secrets.bitbop.dev`)
 
-## Architecture
-- Single-server Node.js ESM HTTP server (`server.mjs`) serving:
-  - Reskinned HTML/CSS/DOM interface adhering to authentic `www.bitbop.dev` design system.
-  - Client-side cryptographic bundle (`/mlkem.browser.js`).
-  - Static SVG brand assets (`/favicon.svg`, `/badges/*.svg`).
-  - API endpoint (`/api/share`) forwarding commits to BitBop hardware escrow (`https://api.bitbop.dev/escrow/commit`).
-  - Health check endpoint (`/health`).
-- Browser Client Crypto & Telemetry:
-  - Local ML-KEM-768 decapsulation & WebCrypto AES-256-GCM decryption.
-  - Zero server calls to SecretSender during recipient claim/reveal.
-  - White-box UAT flight recorder seam (`window.__uatRecorder`, `window.__uatState()`, `window.__uatBusy()`) gated to dev/localhost or `?uat=1`.
-- Testing Infrastructure:
-  - Connected physical Samsung Galaxy S21 Ultra (`SM_G998B`, serial `R5CR60QL05P`) via ADB reverse `tcp:5179` and forward CDP `tcp:9222`.
-  - Deterministic Playwright-over-ADB verification suite and Model-Driven UAT persona runner saving reports in `logs/uat/`.
-  - Independent requirement-driven E2E test suite publishing `TEST_READY.md`.
-- Documentation & Engineering Assessment:
-  - `docs/UAT_PLAN.md`: formal UAT test plan.
-  - `docs/CORPORATE_P2P_CLOUDFLARE_ASSESSMENT.md`: comprehensive corporate P2P Cloudflare engineering assessment.
+## Production Architecture
+- **Production URL:** `https://secrets.bitbop.dev`
+- **Cloudflare Edge Worker (`secretsender-edge`):**
+  - Entrypoint: `worker/index.mjs` configured via `wrangler.jsonc` (`assets.directory = "./public"`, `assets.run_worker_first = true`, custom domain `secrets.bitbop.dev`).
+  - Zero-hop Cloudflare Service Binding `BITBOP_API` -> `bitbop-api` (`https://api.bitbop.dev`), eliminating public-internet round-trips between `SecretSender` and `BitBopCoordinator`.
+  - Static assets built deterministically by `scripts/build_cloudflare.mjs`:
+    - `public/index.html` generated from `scripts/client_template.mjs` adhering to the `www.bitbop.dev` dark design system.
+    - `mlkem.browser.js` and `public/mlkem.browser.js` bundled from `scripts/browser_bundle_entry.mjs` via `esbuild` (`MlKem768`, `@noble/post-quantum` `ml_dsa44`, and offline ISO/IEC 18004 `createQrMatrix`).
+    - Static SVG brand assets served from `public/favicon.svg` and `public/badges/*.svg`.
+- **Security & Zero-Knowledge Protocol (Client Envelope v2):**
+  - Browser wraps UTF-8 secrets (`1..512` bytes) in Client Envelope v2 (`HKDF-SHA256` + `AES-256-GCM` with authenticated additional data) using a random 256-bit `linkKey` encoded as a 43-char Base64URL `#<link_key>` URL fragment that is never transmitted over HTTP.
+  - Mandatory `4..64` character out-of-band Unlock Key / PIN enforced in both client and Worker (`escrow_profile: "secretsender-v2"`, `reveal_policy: "once"`).
+  - Dual post-quantum `ML-DSA-44` signature verification (`mldsa44-release-2026-01`) in both `worker/index.mjs` and the browser (`evidence_receipt` + `delivery_signature`) alongside `SHA-256` `envelope_commitment_sha256` binding.
+  - Immediate recipient address-bar fragment scrubbing (`history.replaceState`) into a 5-minute tab-scoped `sessionStorage` claim session with same-claimant retry idempotency (`claim_id` + `kyber_public_key`).
+  - White-box UAT flight recorder seam (`window.__uatRecorder`, `window.__uatState()`, `window.__uatBusy()`) gated to loopback or `?uat=1` with strict secret, PIN, API key, and `#link_key` redaction.
+- **Sender Access & Billing Model (Zero Shared Demo Keys):**
+  - `POST /api/share` strictly requires `Authorization: Bearer <key>` on every request (`HTTP 401` when missing); zero shared sandbox keys or server-side demo key fallbacks exist.
+  - **Free Trial (`bb_free_...`):** Self-service key minted via `Start Free Trial (10/day)` (`POST /api/keys/free`, `ML-KEM-768` + `AES-256-GCM` E2EE) providing `10` handovers/UTC day (`50` credits/handover out of `500` credits/UTC day).
+  - **Builder (`bb_live_...`):** Paid subscription (`$5.00 USD/mo`) providing `500` handovers/UTC month (`100` credits/handover out of `50,000` credits/UTC month).
 
 ## Code Layout
-- `c:\code\projects\SecretSender\server.mjs`: Node.js HTTP server, routes, HTML/CSS generation, and client-side scripts.
-- `c:\code\projects\SecretSender\public\`: Static SVG brand assets (`favicon.svg`, `badges/bitbop-favicon.svg`, `badges/bitbop-wordmark-dark.svg`, `badges/powered-by-bitbop-emerald.svg`, `badges/powered-by-bitbop-gold.svg`).
-- `c:\code\projects\SecretSender\docs\UAT_PLAN.md`: Formal UAT test plan document.
-- `c:\code\projects\SecretSender\docs\CORPORATE_P2P_CLOUDFLARE_ASSESSMENT.md`: Corporate P2P and Cloudflare assessment report.
-- `c:\code\projects\SecretSender\scripts\run_s21_deterministic_uat.ts`: Deterministic Playwright-over-ADB test runner.
-- `c:\code\projects\SecretSender\scripts\run_model_uat.ts`: Model-driven UAT persona runner.
-- `c:\code\projects\SecretSender\logs\uat\`: Output directory for machine-readable UAT execution reports.
-- `c:\code\projects\SecretSender\tests\e2e\`: Requirement-driven E2E test suite.
+- `c:\code\projects\SecretSender\worker\index.mjs`: Cloudflare Worker entrypoint (`secretsender-edge`), security headers, path-traversal defenses, Client Envelope v2 validation, `ML-DSA-44` verification, `/api/*` routes, and synthetic `/api/reflect` diagnostics.
+- `c:\code\projects\SecretSender\wrangler.jsonc`: Cloudflare Worker configuration (`secretsender-edge`, `secrets.bitbop.dev` custom domain, `ASSETS` binding, `BITBOP_API` -> `bitbop-api` Service Binding).
+- `c:\code\projects\SecretSender\scripts\client_template.mjs`: Single-source HTML/CSS/JS client template (`buildHtml()`).
+- `c:\code\projects\SecretSender\scripts\browser_bundle_entry.mjs`: Browser crypto & QR bundle entrypoint (`MlKem768`, `ml_dsa44`, `createQrMatrix`).
+- `c:\code\projects\SecretSender\scripts\build_cloudflare.mjs`: Build script producing `mlkem.browser.js`, `public/mlkem.browser.js`, and `public/index.html`.
+- `c:\code\projects\SecretSender\public\`: Built static assets (`index.html`, `mlkem.browser.js`, `favicon.svg`, `badges/*.svg`).
+- `c:\code\projects\SecretSender\tests\`: Zero-mock 7-suite E2E, adversarial, challenger, and cross-repo test harness (`tests/e2e/runner.mjs`, `tests/e2e/harness.mjs`, `tests/e2e/tier1..4_*.test.mjs`, `tests/adversarial_challenge_m1.test.mjs`, `tests/cross_repo_live_bitbop.test.mjs`, `tests/verify_m1_challenger2.mjs`).
+- `c:\code\projects\SecretSender\scripts\run_s21_deterministic_uat.mjs`: Deterministic Playwright S21 (`412x915` / ADB) UAT suite.
+- `c:\code\projects\SecretSender\scripts\run_model_uat.mjs`: Model-driven exploratory UAT persona runner.
+- `c:\code\projects\SecretSender\scripts\run_external_s21_reflector_uat.mjs`: Split-horizon external Cloudflare Edge Reflector <-> physical Galaxy S21 Ultra UAT runner.
 
-## Feature Inventory
-| # | Feature | Description | Milestone | Source |
-|---|---------|-------------|-----------|--------|
-| 1 | Single-Server Node Architecture | Lightweight ESM HTTP server in `server.mjs`, zero frontend build step | M1 | ORIGINAL_REQUEST §R1 |
-| 2 | Static SVG Brand Asset Serving | Serve `/favicon.svg` and `/badges/*` directly with `image/svg+xml; charset=utf-8` | M1 | ORIGINAL_REQUEST §R1 |
-| 3 | BitBop Surface Palette & Patterns | `#0F1012` surface, `#0B0C0E` base, `#16181D`/`#1B1E24` containers, `#262932` borders, `.glider-grid`, `.scanner-line` | M1 | ORIGINAL_REQUEST §R1 |
-| 4 | BitBop Action & Telemetry Colors | `#FFD600` primary CTA, `#1A1600` text, `#FFE14D` hover, `2px solid #FFD600` focus outline, `#10B981` emerald, `#F87171` error | M1 | ORIGINAL_REQUEST §R1 |
-| 5 | BitBop Typography System | Space Grotesk (headlines/brand), Inter (body), JetBrains Mono (telemetry/countdown/receipts) | M1 | ORIGINAL_REQUEST §R1 |
-| 6 | Responsive Admin View (S21) | Admin secret sealing view with 0px horizontal overflow on S21 viewport | M1 | ORIGINAL_REQUEST §R1 |
-| 7 | Responsive Claim View (S21) | Recipient claim/countdown view with 0px horizontal overflow on S21 viewport | M1 | ORIGINAL_REQUEST §R1 |
-| 8 | ML-KEM-768 & AES-256-GCM Core | Client-side decapsulation, WebCrypto AES-256-GCM decryption, SHA-256 key derivation | M1 | ORIGINAL_REQUEST §R1 |
-| 9 | ML-DSA-44 Post-Quantum Provenance | Receipt verification via `POST https://api.bitbop.dev/verify` | M1 | ORIGINAL_REQUEST §R1 |
-| 10 | Timelock Embargo & Countdown | Future reveal embargo + 24h countdown clock auto-revealing at `00:00:00` | M1 | ORIGINAL_REQUEST §R1 |
-| 11 | Zero Server Request Invariant | Client browser executes reveal directly with BitBop Edge; 0 requests to SecretSender | M1 | ORIGINAL_REQUEST §R1 |
-| 12 | Error & Security Invariants | Wrong PIN 403 non-burn; 409 burn-on-read enforcement on re-attempt | M1 | ORIGINAL_REQUEST §R1 |
-| 13 | Native SMS Handoff Link | Properly formatted `sms:?&body=...` link | M1 | ORIGINAL_REQUEST §R1 |
-| 14 | Formal UAT Test Plan | Publication of structured `docs/UAT_PLAN.md` with test IDs, preconditions, steps, and expected outcomes | M2 | ORIGINAL_REQUEST §R2 |
-| 15 | White-Box Flight Recorder Seam | `window.__uatRecorder`, `window.__uatState()`, `window.__uatBusy()`, gated to dev/localhost or `?uat=1` | M2 | ORIGINAL_REQUEST §R2 |
-| 16 | Hardware S21 Connectivity & Tunnels | Physical S21 Ultra `R5CR60QL05P` verified; ADB reverse `5179` and forward CDP `9222` | M3 | ORIGINAL_REQUEST §R2 |
-| 17 | Deterministic Playwright-over-ADB Suite | Automated verification of all 16 UAT plan test cases on physical device `R5CR60QL05P` | M3 | ORIGINAL_REQUEST §R2 |
-| 18 | Model-Driven UAT Persona Loop | Autonomous exploratory testing loop logging DOM telemetry, 0 dead clicks, 0 overflows, 0 errors | M3 | ORIGINAL_REQUEST §R2 |
-| 19 | Machine-Readable UAT Reports | Comprehensive JSON reports saved in `logs/uat/` | M3 | ORIGINAL_REQUEST §R2 |
-| 20 | Hop-by-Hop Protocol & Port Table | 7-hop network analysis of D-D stack (Cloudflare edge, TURN/STUN, PeerJS, TURNS) | M4 | ORIGINAL_REQUEST §R3 |
-| 21 | Enterprise Security Controls Analysis | Detailed analysis of UDP blocking, Symmetric NAT, SWG TLS inspection, reputation filtering, GPOs | M4 | ORIGINAL_REQUEST §R3 |
-| 22 | Synchronous vs Store-and-Forward | Operational mismatch analysis (browser tab-open requirement vs multi-day embargo) | M4 | ORIGINAL_REQUEST §R3 |
-| 23 | Compatibility Matrix & Recommendations | 5-tier corporate network matrix and Cloudflare deployment architecture recommendations | M4 | ORIGINAL_REQUEST §R3 |
-| 24 | E2E Testing Track & Final Verification | Opaque-box test suite publishing `TEST_READY.md`, 100% pass, adversarial hardening, clean audit | M5 | ORIGINAL_REQUEST Acceptance |
-
-## Milestones
-| # | Name | Scope | Dependencies | Status |
-|---|------|-------|-------------|--------|
-| M1 | BitBop Livery Reskin & SVG Asset Serving | Reskin `server.mjs`, stage SVGs in `public/`, serve `/favicon.svg` and `/badges/*`, enforce design system, preserve crypto flows | none | DONE |
-| M2 | UAT Plan & Flight Recorder Instrumentation | Publish `docs/UAT_PLAN.md`, instrument `window.__uatRecorder`, `window.__uatState()`, `window.__uatBusy()` in `server.mjs` | M1 | DONE |
-| M3 | Physical S21 Deterministic & Model-Driven UAT | Implement and execute `scripts/run_s21_deterministic_uat.ts` and `scripts/run_model_uat.ts` on `R5CR60QL05P`, fix bugs, save reports in `logs/uat/` | M1, M2 | DONE |
-| M4 | Corporate P2P Cloudflare Assessment | Author `docs/CORPORATE_P2P_CLOUDFLARE_ASSESSMENT.md` with hop table, failure analysis, 5-tier matrix, recommendations | none | DONE |
-| M5 | Final Milestone: 100% E2E Pass & Audit | Run full E2E test suite from E2E Track (`TEST_READY.md`), adversarial coverage hardening (Tier 5), forensic integrity audit | M1, M2, M3, M4 | DONE |
+## Build, Verification & Deployment Commands
+- `npm run build` (or `npm run build:cf`): Bundles `mlkem.browser.js` + `public/mlkem.browser.js` and generates `public/index.html`.
+- `npm test`: Executes the full 7-suite zero-mock E2E, browser QR pixel-decode, adversarial, and cross-repo `BitBopCoordinator` verification runner (`node tests/e2e/runner.mjs`).
+- `npm start`: Builds static assets and starts local Worker preview (`npx wrangler dev --port 5179`).
+- `npm run deploy`: Builds static assets and deploys `secretsender-edge` to `https://secrets.bitbop.dev` (`npx wrangler deploy`).
+- `npm run uat:deterministic` / `npm run uat:model` / `npm run uat:external`: Runs S21 deterministic, model-driven, and split-horizon UAT suites.
 
 ## Interface Contracts
-### `server.mjs` ↔ Browser Client
-- Routes:
-  - `GET /`: returns UTF-8 HTML document containing inlined BitBop styles, layout, and client logic.
-  - `GET /favicon.svg`: returns SVG icon (`image/svg+xml; charset=utf-8`).
-  - `GET /badges/:filename`: returns SVG badge (`image/svg+xml; charset=utf-8`).
-  - `GET /mlkem.browser.js`: returns JavaScript bundle (`application/javascript; charset=utf-8`).
-  - `GET /health`: returns JSON `{ status: 'ok', service: 'SecretSender' }`.
-  - `POST /api/share`: accepts JSON `{ password, unlockKey, unlockAfterSeconds, unlockAtIso }`, commits to BitBop API, returns JSON receipt.
+### `worker/index.mjs` (`secretsender-edge`) ↔ Browser Client
+- Static & Health Routes:
+  - `GET /`: returns `public/index.html` (`text/html; charset=utf-8`, `Cache-Control: no-store`, strict CSP & HSTS).
+  - `GET /favicon.svg` & `GET /badges/:filename`: returns SVG brand assets (`image/svg+xml; charset=utf-8`).
+  - `GET /mlkem.browser.js`: returns self-contained PQC + QR bundle (`application/javascript; charset=utf-8`).
+  - `GET /health`: returns `{ status: 'ok', service: 'SecretSender', profile: 'secretsender-v2' }`.
+- API Routes (forwarded via `BITBOP_API` Service Binding to `bitbop-api`):
+  - `POST /api/keys/free`: mints an `ML-KEM-768` + `AES-256-GCM` E2EE `bb_free_...` key (`10` handovers/UTC day at `50` credits/handover out of `500`).
+  - `GET /api/key-status`: verifies `Authorization: Bearer <bb_free_...|bb_live_...>` tier and remaining handover/credit quota against `/api/keys/status`.
+  - `POST /api/share`: requires `Authorization: Bearer <key>`, validates `client_envelope` (`v: 2`, rejecting any plaintext fields with `400`) and mandatory `unlockKey` (`4..64` chars), commits `secretsender-v2` escrow via `/escrow/commit`, verifies `ML-DSA-44` signature locally and via `/verify`, and returns `{ escrow_id, share_id, base_claim_url, evidence_receipt, commit_verified, ... }`.
+  - `GET /api/escrow/status`: non-consuming status precheck (`available`, `time_locked`, `claimed`, `expired`) for `secretsender-v2`.
+  - `POST /api/escrow/reveal`: forwards `{ escrow_id, claim_id, unlock_key, kyber_public_key, signature_scheme: 'ml-dsa-44' }` to `/escrow/reveal` (`403` wrong PIN non-burn, `429` PIN backoff, `425` embargo, `409` burned, `200` `delivery_version: 2` E2EE delivery).
+  - `POST /api/escrow/verify`: verifies `ML-DSA-44` commit/reveal receipts both locally in `worker/index.mjs` and via upstream `/verify`.
+  - `POST /api/reflect`: fixed-constant zero-knowledge synthetic diagnostics (`ping`, `seal`, `claim`), rejecting any caller-supplied secrets or `#` fragments with `400`.
 
 ### Browser Client ↔ White-Box Flight Recorder
-- `window.__uatRecorder`: recording instance capturing action events, network requests, console errors, navigation.
-- `window.__uatState()`: returns `{ view: 'admin'|'claim', escrowId: string|null, timelockActive: boolean, revealed: boolean, burned: boolean, error: string|null }`.
-- `window.__uatBusy()`: returns boolean indicating whether pending network calls or cryptographic computations are active.
-
-### Browser Client ↔ BitBop Escrow API (`https://api.bitbop.dev`)
-- Direct client-side POST to `https://api.bitbop.dev/escrow/reveal` with `{ escrow_id, kyber_public_key, unlock_key }`.
-- Direct client-side POST to `https://api.bitbop.dev/verify` with `{ receipt }`.
-- Zero queries sent to SecretSender application server during claim/reveal.
+- `window.__uatRecorder`: captures redacted action, network, hold, state, and error telemetry on loopback or `?uat=1`.
+- `window.__uatState()`: returns `{ view: 'admin'|'claim', escrowId, hasLinkKey, timelockActive, remainingSeconds, revealed, burned, error, secretPlaintext: '[REDACTED]'|null }`.
+- `window.__uatBusy()`: returns boolean indicating in-flight fetches, holds, sealing, or decryption.

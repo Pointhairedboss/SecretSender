@@ -250,7 +250,28 @@ describe('Tier 4: Real-World Application Scenarios (Client Envelope v2 & Browser
   // Scenario 4: Headless Chromium Browser E2E Verification & QR Pixel Decode
   // =========================================================================
   describe('Scenario 4: Headless Chromium Browser E2E Verification', () => {
-    it('S4: Browser enforces honest key badge verification, seals via Live Sample Demo, strips #link_key, verifies ML-DSA-44, and redacts UAT telemetry', async () => {
+    it('S4: Browser enforces honest key badge verification, removes sample demo backdoor, mints Free Trial key, strips #link_key, verifies ML-DSA-44, and redacts UAT telemetry', async () => {
+      // 0. Server-level regression check: POST /api/share with { is_sample: true } and no Authorization header MUST return HTTP 401
+      const { body: unauthBody } = await env.buildShareRequest('NoBackdoorAllowedSecret', {
+        unlockKey: '246810',
+      });
+      const unauthSampleRes = await env.fetchApp('/api/share', {
+        method: 'POST',
+        omitAuth: true,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...unauthBody, is_sample: true }),
+      });
+      assert.equal(
+        unauthSampleRes.status,
+        401,
+        'POST /api/share with { is_sample: true } and no Authorization header must return 401',
+      );
+      const unauthSampleData = await unauthSampleRes.json();
+      assert.equal(
+        unauthSampleData.error,
+        'Sender API key required (Authorization: Bearer <key>). Click "Start Free Trial (10/day)" to mint a free key.',
+      );
+
       const browser = await launchTestBrowser();
       try {
         const context = await env.createBrowserContext(browser, {
@@ -258,8 +279,11 @@ describe('Tier 4: Real-World Application Scenarios (Client Envelope v2 & Browser
         });
         const page = await context.newPage();
 
-        // 1. Open sender view, verify unverified key never spoofs Builder badge, then clear and run Live Sample Demo
+        // 1. Open sender view, verify #sample-demo-btn is absent, verify unverified key never spoofs Builder badge, then clear and mint Free Trial key
         await page.goto(`${env.appUrl}/?uat=1`, { waitUntil: 'domcontentloaded' });
+        const sampleDemoBtn = await page.$('#sample-demo-btn');
+        assert.equal(sampleDemoBtn, null, '#sample-demo-btn must be absent from DOM');
+
         await page.fill('#api-key-input', 'bb_live_unverified_fake_key');
         const unverifiedBadge = await page.textContent('#membership-tier-pill');
         assert.match(
@@ -269,7 +293,26 @@ describe('Tier 4: Real-World Application Scenarios (Client Envelope v2 & Browser
         );
         await page.fill('#api-key-input', '');
 
-        await page.click('#sample-demo-btn');
+        await page.click('#mint-free-key-btn');
+        await page.waitForFunction(
+          () => {
+            const pill = document.getElementById('membership-tier-pill');
+            const keyVal = document.getElementById('api-key-input')?.value?.trim() || '';
+            return (
+              pill &&
+              /Free Trial \(10\/day\)/.test(pill.textContent || '') &&
+              keyVal.startsWith('bb_free_')
+            );
+          },
+          undefined,
+          { timeout: 15000 },
+        );
+
+        const s4Secret = 'S4-Zero-Backdoor-Vault-2026';
+        const s4Pin = '246810';
+        await page.fill('#secret', s4Secret);
+        await page.fill('#pin', s4Pin);
+        await page.click('#seal-btn');
         await page.waitForFunction(
           () => typeof window.__uatState === 'function' && Boolean(window.__uatState().escrowId),
           undefined,
@@ -291,6 +334,8 @@ describe('Tier 4: Real-World Application Scenarios (Client Envelope v2 & Browser
         const linkKeyFragment = senderOut.claimUrl.split('#')[1];
         assert.equal(linkKeyFragment.length, 43, 'Link key fragment must be 43 Base64URL chars');
         assert.ok(!senderOut.uatLogStr.includes(linkKeyFragment), 'UAT log must never contain linkKeyFragment');
+        assert.ok(!senderOut.uatLogStr.includes(s4Secret), 'UAT log must never contain sender secret');
+        assert.ok(!senderOut.uatLogStr.includes(s4Pin), 'UAT log must never contain sender PIN');
 
         // 2. Navigate to malformed fragment -> must fail closed with zero /api/escrow/* network requests
         const badUrl = `${env.appUrl}/?escrow_id=esc_bad_test&uat=1#short`;
@@ -322,7 +367,7 @@ describe('Tier 4: Real-World Application Scenarios (Client Envelope v2 & Browser
           uatLogStr: JSON.stringify(window.__uatRecorder.exportLog()),
         }));
 
-        assert.match(recipientOut.decrypted, /^\[SAMPLE DEMO\]/);
+        assert.equal(recipientOut.decrypted, s4Secret);
         assert.match(recipientOut.resultText, /YES \(ML-DSA-44/);
         assert.equal(recipientOut.ctaVisible, true, 'Post-reveal CTA must be visible after successful reveal');
         assert.ok(!recipientOut.uatLogStr.includes(recipientOut.decrypted), 'UAT log must redact decrypted secret');

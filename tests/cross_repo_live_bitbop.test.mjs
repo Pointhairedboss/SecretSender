@@ -215,7 +215,6 @@ async function runCrossRepoIntegrationTests() {
   );
   const freeApiKey = new TextDecoder().decode(keyBuf).trim();
   assert.match(freeApiKey, /^bb_free_[0-9a-f]{8}_[0-9a-f]{64}_[0-9a-f]{32}$/);
-  secretSenderEnv.BITBOP_SAMPLE_API_KEY = freeApiKey;
   secretSenderEnv.BITBOP_API_KEY = freeApiKey;
 
   // 2. Seal a Client Envelope v2 secret via SecretSender POST /api/share -> BitBop /escrow/commit

@@ -40,13 +40,17 @@ export function getFreePort() {
 }
 
 /**
- * Launches headless Chromium using the Windows system Chrome channel first, falling back cleanly.
+ * Launches headless Chromium, falling back cleanly across bundled Chromium, Chrome, and MS Edge.
  */
 export async function launchTestBrowser(extraOpts = {}) {
   try {
-    return await chromium.launch({ headless: true, channel: 'chrome', ...extraOpts });
-  } catch {
     return await chromium.launch({ headless: true, ...extraOpts });
+  } catch {
+    try {
+      return await chromium.launch({ headless: true, channel: 'msedge', ...extraOpts });
+    } catch {
+      return await chromium.launch({ headless: true, channel: 'chrome', ...extraOpts });
+    }
   }
 }
 
@@ -356,7 +360,7 @@ async function mintRealFreeApiKey(workerEnv, kem, clientIp = '198.51.100.1') {
   const [mintPk, mintSk] = await kem.generateKeyPair();
   const mintPkHex = Buffer.from(mintPk).toString('hex');
   const res = await secretSenderWorker.fetch(
-    new Request('https://secret.bitbop.io/api/keys/free', {
+    new Request('https://secrets.bitbop.dev/api/keys/free', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -407,7 +411,6 @@ export async function setupTestEnvironment(customEnv = {}) {
   const workerEnv = {
     BITBOP_API_BASE: 'https://api.bitbop.dev',
     BITBOP_API_KEY: bitbopRuntime.liveApiKey,
-    BITBOP_SAMPLE_API_KEY: bitbopRuntime.liveApiKey,
     SERVICE_PUBLIC_KEY_MLDSA44_B64: bitbopRuntime.servicePubB64,
     ASSETS: assetsBinding,
     BITBOP_API: {
@@ -559,7 +562,6 @@ export async function setupTestEnvironment(customEnv = {}) {
       if (opts.unlockAfterSeconds !== undefined) body.unlockAfterSeconds = opts.unlockAfterSeconds;
       if (opts.unlockAtIso !== undefined) body.unlockAtIso = opts.unlockAtIso;
       if (opts.ttlSeconds !== undefined) body.ttlSeconds = opts.ttlSeconds;
-      if (opts.is_sample !== undefined) body.is_sample = opts.is_sample;
       return { linkKeyB64u, client_envelope, body };
     },
 

@@ -197,8 +197,8 @@ async function runAllChecks() {
     assert(Boolean(bundleApi && typeof bundleApi.createQrMatrix === 'function'), 'Bundled mlkem.browser.js exports createQrMatrix');
     assert(Object.isFrozen(bundleApi.TRUSTED_RELEASE_KEYS), 'Bundled TRUSTED_RELEASE_KEYS is Object.freeze protected');
 
-    const qrSampleUrl = 'https://secret.bitbop.io/?escrow_id=12345678-1234-4234-8234-1234567890ab#ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopq';
-    const qrMatrix = bundleApi.createQrMatrix(qrSampleUrl, { errorCorrectionLevel: 'M' });
+    const qrClaimUrl = 'https://secrets.bitbop.dev/?escrow_id=12345678-1234-4234-8234-1234567890ab#ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopq';
+    const qrMatrix = bundleApi.createQrMatrix(qrClaimUrl, { errorCorrectionLevel: 'M' });
     const margin = 4;
     const scale = 4;
     const dim = (qrMatrix.size + margin * 2) * scale;
@@ -222,7 +222,7 @@ async function runAllChecks() {
       }
     }
     const qrDecoded = jsQR(rgba, dim, dim);
-    assert(Boolean(qrDecoded && qrDecoded.data === qrSampleUrl), 'Bundled createQrMatrix rasterizes to ISO/IEC 18004 QR decoded bit-for-bit by jsQR');
+    assert(Boolean(qrDecoded && qrDecoded.data === qrClaimUrl), 'Bundled createQrMatrix rasterizes to ISO/IEC 18004 QR decoded bit-for-bit by jsQR');
 
     // 7b. Execute real end-to-end cryptographic seal, status precheck, ML-KEM-768 reveal, ML-DSA-44 verification, and negative tamper checks
     const liveSecret = 'CHALLENGER-LIVE-CRYPTO-SECRET-2026';

@@ -339,8 +339,7 @@ async function handleSharePayload(parsed, request, env) {
     }
   }
 
-  const isSample = parsed.is_sample === true;
-  let ttlSeconds = isSample ? Math.max(3600, delaySeconds + 3600) : 86400;
+  let ttlSeconds = 86400;
   if (parsed.ttlSeconds !== undefined && parsed.ttlSeconds !== null) {
     const t = Number(parsed.ttlSeconds);
     if (!Number.isFinite(t) || t < 60 || t > 604800) {
@@ -352,17 +351,8 @@ async function handleSharePayload(parsed, request, env) {
     ttlSeconds = Math.min(604800, delaySeconds + 3600);
   }
 
-  let apiKey = extractBearerToken(request);
-  if (!apiKey && isSample) {
-    apiKey = String(env.BITBOP_SAMPLE_API_KEY || env.BITBOP_API_KEY || '').trim();
-  }
+  const apiKey = extractBearerToken(request);
   if (!apiKey) {
-    if (isSample) {
-      throw new HttpError(
-        401,
-        'Live Sample Demo requires an active BitBop API key. Click "Start Free Trial (10/day)" first to mint a free key.',
-      );
-    }
     throw new HttpError(
       401,
       'Sender API key required (Authorization: Bearer <key>). Click "Start Free Trial (10/day)" to mint a free key.',
@@ -381,9 +371,6 @@ async function handleSharePayload(parsed, request, env) {
     Authorization: 'Bearer ' + apiKey,
     'X-BitBop-Service-Profile': 'secretsender-v2',
   };
-  if (isSample) {
-    commitHeaders['X-BitBop-Sample-Demo'] = '1';
-  }
   if (clientIp) {
     commitHeaders['X-Forwarded-For'] = clientIp;
   }
@@ -707,7 +694,6 @@ async function handleReflectRequest(request, env) {
         unlockAfterSeconds: body.unlockAfterSeconds,
         unlockAtIso: body.unlockAtIso,
         ttlSeconds: body.ttlSeconds,
-        is_sample: false,
       },
       shareRequest,
       env,
